@@ -3,18 +3,26 @@
 # =============================================
 # DOCKER-STACK-SETUP MIT AUTOMATISCHER PASSWORTGENERIERUNG
 # =============================================
-# Installiert Docker über apt und richtet einen vollständigen Stack ein mit:
-# • Portainer (Management-UI)
-# • Paperless-ngx (Dokumentenmanagement)
-# • Bitwarden RS (Passwortmanager)
-# • Heimdall (Dashboard)
-# • Immich (Fotos/Video-Alternative zu Google)
+# Installiert Docker (offizielles apt-Repo) und richtet einen Stack ein mit:
+# • Portainer     (Management-UI)            https://<IP>:9443
+# • Immich        (Fotos/Videos)             http://<IP>:2283
+# • Paperless-ngx (Dokumentenmanagement)     http://<IP>:8000
+# • Vaultwarden   (Passwortmanager, HTTPS)   https://<IP>:8443
+# • Heimdall      (Dashboard)                http://<IP>:8081
 #
-# 🔐 ALLE PASSWÖRTER WERDEN AUTOMATISCH GENERIERT UND SICHER GESPEICHERT
-# 📁 KONFIGURATIONEN WERDEN IN /opt/docker_services ABGELEGT
+# Aufbau unter /opt/docker_services:
+#   .secrets                 Passwörter + Einstellungen (nur root lesbar)
+#   immich/                  Original-Compose + .env von Immich (eigenes Projekt)
+#   stack/                   Compose für alle anderen Dienste (eigenes Projekt)
+#   portainer/ paperless/ vaultwarden/ heimdall/ caddy/   Daten der Dienste
+#
+# Das Skript ist wiederholbar: vorhandene Passwörter werden wiederverwendet,
+# Immich-Dateien und Datenbanken werden nicht überschrieben.
 # =============================================
 
-# --- Farben & Logging ---
+set -o pipefail
+
+# --- Farben ---
 RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -22,103 +30,112 @@ BLUE='\033[0;34m'
 PURPLE='\033[0;35m'
 CYAN='\033[0;36m'
 BOLD='\033[1m'
-NC='\033[0m' # No Color
-
-LOG_FILE="/var/log/docker_stack_setup.log"
-SECRETS_FILE="$CONFIG_DIR/.secrets"
-exec > >(tee -a "$LOG_FILE") 2>&1
-
-log_info() { echo -e "${BLUE}[INFO]${NC} $1"; }
-log_success() { echo -e "${GREEN}[✓]${NC} $1"; }
-log_warning() { echo -e "${YELLOW}[⚠]${NC} $1"; }
-log_error() { echo -e "${RED}[✗]${NC} $1"; exit 1; }
-log_header() { echo -e "\n${PURPLE}=== $1 ===${NC}\n"; }
+NC='\033[0m'
 
 # --- Globale Variablen ---
-DOCKER_COMPOSE_VERSION="2.24.5"
 CONFIG_DIR="/opt/docker_services"
-COMPOSE_FILE="$CONFIG_DIR/docker-compose.yml"
-ENV_FILE="$CONFIG_DIR/.env"
+SECRETS_FILE="$CONFIG_DIR/.secrets"
+IMMICH_DIR="$CONFIG_DIR/immich"
+STACK_DIR="$CONFIG_DIR/stack"
+LOG_FILE="/var/log/docker_stack_setup.log"
 HOST_IP=""
-DOCKER_COMPOSE_BIN="/usr/local/bin/docker-compose"
-NETWORK_NAME="docker_services_network"
+MODE="install"
+
+PORT_PORTAINER=9443
+PORT_IMMICH=2283
+PORT_PAPERLESS=8000
+PORT_VAULTWARDEN=8443
+PORT_HEIMDALL=8081
+
+# --- Logging ---
+log_info()    { echo -e "${BLUE}[INFO]${NC} $1"; }
+log_success() { echo -e "${GREEN}[✓]${NC} $1"; }
+log_warning() { echo -e "${YELLOW}[⚠]${NC} $1"; }
+log_error()   { echo -e "${RED}[✗]${NC} $1"; exit 1; }
+log_header()  { echo -e "\n${PURPLE}=== $1 ===${NC}\n"; }
 
 # =============================================
-# HILFE-FUNKTION
+# HILFE
 # =============================================
 show_help() {
-    cat << "EOF"
-${GREEN}===============================================================================
+    echo -e "${GREEN}===============================================================================${NC}
 ${BOLD}DOCKER-STACK-SETUP - HILFE${NC}
-===============================================================================
+${GREEN}===============================================================================${NC}
 
 ${CYAN}Verwendung:${NC}
-  sudo $0 [OPTION]
+  sudo $0 [OPTIONEN]
 
 ${CYAN}Optionen:${NC}
-  -h, --help       Zeigt diese Hilfe an
-  -update, --update Aktualisiert alle Docker-Dienste (ohne Neuinstallation)
-      --ip <IP>    Manuelle IP-Adresse angeben (z.B. --ip 192.168.1.100)
+  -h, --help          Zeigt diese Hilfe an
+  -update, --update   Aktualisiert Docker und alle Dienste (ohne Neuinstallation)
+  --ip <IP>           Host-IP manuell angeben (z.B. --ip 192.168.1.100)
 
 ${CYAN}Beispiele:${NC}
-  sudo $0                    # Führt eine vollständige Neuinstallation aus
-  sudo $0 --update           # Aktualisiert bestehende Dienste
-  sudo $0 -h                 # Zeigt diese Hilfe an
-  sudo $0 --ip 192.168.1.50  # Installiert mit manueller IP
-
-${GREEN}===============================================================================
-EOF
+  sudo $0                    # Vollständige Installation
+  sudo $0 --update           # Bestehende Dienste aktualisieren
+  sudo $0 --ip 192.168.1.50  # Installation mit manueller IP
+"
     exit 0
 }
 
 # =============================================
-# UPDATE-FUNKTION
+# ARGUMENTE
 # =============================================
-update_services() {
-    log_header "DIENSTE AKTUALISIEREN"
-
-    if [[ ! -f "$COMPOSE_FILE" ]]; then
-        log_error "docker-compose.yml nicht gefunden! Führe eine Neuinstallation aus."
-    fi
-
-    log_info "🔄 Überprüfe auf Docker-Updates..."
-    apt-get update && apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
-
-    log_info "📥 Lade neue Images herunter..."
-    if ! timeout 900 docker-compose -f "$COMPOSE_FILE" pull; then
-        log_error "❌ Images konnten nicht heruntergeladen werden. Prüfe deine Internetverbindung."
-    fi
-
-    log_info "🚀 Starte Dienste neu..."
-    if ! docker-compose -f "$COMPOSE_FILE" up -d --remove-orphans; then
-        log_error "❌ Dienste konnten nicht aktualisiert werden. Prüfe: $LOG_FILE"
-    fi
-
-    sleep 45
-    if docker ps | grep -q "immich-server"; then
-        log_success "✅ Alle Dienste wurden erfolgreich aktualisiert!"
-        show_access_info
-    else
-        log_error "⚠️  Einige Dienste konnten nicht gestartet werden. Prüfe Logs: $LOG_FILE"
-    fi
+parse_args() {
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            -h|--help)
+                show_help
+                ;;
+            -update|--update)
+                MODE="update"
+                shift
+                ;;
+            --ip)
+                [[ -n "${2:-}" ]] || log_error "❌ --ip braucht eine IP-Adresse."
+                HOST_IP="$2"
+                shift 2
+                ;;
+            *)
+                log_error "❌ Unbekannte Option: $1 (siehe --help)"
+                ;;
+        esac
+    done
 }
 
 # =============================================
-# SYSTEMVORAUSSETZUNGEN PRÜFEN
+# LOGGING EINRICHTEN
 # =============================================
+# Alles geht ins Log – Passwörter werden aber nur auf dem Terminal (FD 3)
+# ausgegeben, nie in die Log-Datei.
+setup_logging() {
+    touch "$LOG_FILE" && chmod 600 "$LOG_FILE"
+    exec 3>&1
+    exec > >(tee -a "$LOG_FILE") 2>&1
+}
+
+# =============================================
+# SYSTEMVORAUSSETZUNGEN
+# =============================================
+check_root() {
+    if [[ $EUID -ne 0 ]]; then
+        echo -e "${RED}[✗]${NC} ❌ Skript muss als root ausgeführt werden (sudo)."
+        exit 1
+    fi
+}
+
 check_system() {
     log_header "SYSTEMVORAUSSETZUNGEN PRÜFEN"
 
-    if [[ $EUID -ne 0 ]]; then
-        log_error "❌ Skript muss als root ausgeführt werden (sudo)."
-    fi
-
     if ! grep -qiE "debian|ubuntu" /etc/os-release; then
-        log_warning "⚠️  Dieses Skript ist für Debian/Ubuntu optimiert."
+        log_warning "⚠️  Dieses Skript ist für Debian/Ubuntu gedacht."
     fi
 
-    if ! ping -c 1 github.com &> /dev/null; then
-        log_error "❌ Keine Internetverbindung. Prüfe dein Netzwerk."
+    command -v curl &>/dev/null || { apt-get update && apt-get install -y curl; } \
+        || log_error "❌ curl konnte nicht installiert werden."
+
+    if ! curl -fsS --max-time 15 -o /dev/null https://download.docker.com; then
+        log_error "❌ Keine Internetverbindung (download.docker.com nicht erreichbar)."
     fi
 
     log_success "✅ Systemvoraussetzungen erfüllt"
@@ -130,378 +147,477 @@ check_system() {
 get_host_ip() {
     log_header "HOST-IP ERMITTELN"
 
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-            --ip)
-                HOST_IP="$2"
-                shift 2
-                ;;
-            *)
-                shift
-                ;;
-        esac
-    done
-
     if [[ -z "$HOST_IP" ]]; then
-        HOST_IP=$(hostname -I | awk '{print $1}')
-        if [[ -z "$HOST_IP" ]]; then
-            log_error "❌ Host-IP konnte nicht automatisch ermittelt werden. Bitte gib sie manuell an: --ip <IP>"
-        fi
+        # IP der Schnittstelle mit der Default-Route (nicht docker0 o.ä.)
+        HOST_IP=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')
+        [[ -z "$HOST_IP" ]] && HOST_IP=$(hostname -I | awk '{print $1}')
+    fi
+
+    if [[ ! "$HOST_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+        log_error "❌ Ungültige oder keine Host-IP ('$HOST_IP'). Bitte manuell angeben: --ip <IP>"
     fi
 
     log_success "✅ Host-IP: $HOST_IP"
 }
 
 # =============================================
-# PASSWÖRTER GENERIEREN
+# PASSWÖRTER (WIEDERVERWENDEN ODER ERZEUGEN)
 # =============================================
-generate_passwords() {
-    log_header "PASSWÖRTER GENERIEREN"
+gen_secret() { openssl rand -hex "${1:-20}"; }
 
-    log_info "🔐 Generiere sichere Passwörter..."
+load_or_generate_secrets() {
+    log_header "PASSWÖRTER"
 
-    PORTTAINER_PASSWORD=$(openssl rand -base64 20)
-    PAPERLESS_ADMIN_PASSWORD=$(openssl rand -base64 20)
-    BITWARDEN_ADMIN_PASSWORD=$(openssl rand -base64 20)
-    POSTGRES_PASSWORD=$(openssl rand -base64 20)
-    REDIS_PASSWORD=$(openssl rand -base64 20)
-    BITWARDEN_ADMIN_TOKEN=$(openssl rand -hex 32)
+    mkdir -p "$CONFIG_DIR" && chmod 755 "$CONFIG_DIR" \
+        || log_error "❌ Verzeichnis $CONFIG_DIR konnte nicht erstellt werden."
 
-    mkdir -p "$CONFIG_DIR"
-    {
-        echo "# 🔐 PASSWÖRTER FÜR DOCKER-SERVICES"
-        echo "# 📁 Speicherort: $SECRETS_FILE"
-        echo ""
-        echo "PORTTAINER_PASSWORD=\"$PORTTAINER_PASSWORD\""
-        echo "PAPERLESS_ADMIN_PASSWORD=\"$PAPERLESS_ADMIN_PASSWORD\""
-        echo "BITWARDEN_ADMIN_PASSWORD=\"$BITWARDEN_ADMIN_PASSWORD\""
-        echo "POSTGRES_PASSWORD=\"$POSTGRES_PASSWORD\""
-        echo "REDIS_PASSWORD=\"$REDIS_PASSWORD\""
-        echo "BITWARDEN_ADMIN_TOKEN=\"$BITWARDEN_ADMIN_TOKEN\""
-    } > "$SECRETS_FILE"
+    local saved_ip=""
+    if [[ -f "$SECRETS_FILE" ]]; then
+        log_info "🔐 Vorhandene Passwörter werden wiederverwendet ($SECRETS_FILE)"
+        saved_ip="$HOST_IP"
+        # shellcheck source=/dev/null
+        source "$SECRETS_FILE"
+        # Eine per --ip übergebene IP hat Vorrang vor der gespeicherten
+        [[ -n "$saved_ip" ]] && HOST_IP="$saved_ip"
+    else
+        log_info "🔐 Generiere neue Passwörter..."
+    fi
+
+    # Nur hex-Zeichen: sicher in URLs, YAML und Shell
+    : "${PORTAINER_PASSWORD:=$(gen_secret 16)}"
+    : "${PAPERLESS_ADMIN_PASSWORD:=$(gen_secret 16)}"
+    : "${PAPERLESS_DB_PASSWORD:=$(gen_secret 20)}"
+    : "${PAPERLESS_SECRET_KEY:=$(gen_secret 32)}"
+    : "${REDIS_PASSWORD:=$(gen_secret 20)}"
+    : "${VAULTWARDEN_ADMIN_TOKEN:=$(gen_secret 32)}"
+    : "${IMMICH_DB_PASSWORD:=$(gen_secret 20)}"
+
+    umask 077
+    cat > "$SECRETS_FILE" << EOF
+# 🔐 PASSWÖRTER & EINSTELLUNGEN FÜR DOCKER-SERVICES
+# Wird beim nächsten Lauf wiederverwendet – NICHT löschen, sonst passen
+# die Datenbank-Passwörter nicht mehr!
+HOST_IP="$HOST_IP"
+PORTAINER_PASSWORD="$PORTAINER_PASSWORD"
+PAPERLESS_ADMIN_PASSWORD="$PAPERLESS_ADMIN_PASSWORD"
+PAPERLESS_DB_PASSWORD="$PAPERLESS_DB_PASSWORD"
+PAPERLESS_SECRET_KEY="$PAPERLESS_SECRET_KEY"
+REDIS_PASSWORD="$REDIS_PASSWORD"
+VAULTWARDEN_ADMIN_TOKEN="$VAULTWARDEN_ADMIN_TOKEN"
+IMMICH_DB_PASSWORD="$IMMICH_DB_PASSWORD"
+EOF
+    umask 022
     chmod 600 "$SECRETS_FILE"
 
-    log_success "✅ Passwörter wurden in $SECRETS_FILE gespeichert"
-    log_warning "🔑 Speichere diese Passwörter sicher!"
+    if [[ -f /.secrets ]]; then
+        log_warning "⚠️  Alte Datei /.secrets (von der früheren Skriptversion) gefunden – wird nicht mehr benutzt und kann gelöscht werden."
+    fi
+
+    log_success "✅ Passwörter in $SECRETS_FILE gespeichert"
 }
 
 # =============================================
-# DOCKER & DOCKER COMPOSE INSTALLIEREN
+# DOCKER INSTALLIEREN
 # =============================================
 install_docker_apt() {
-    log_header "DOCKER & DOCKER COMPOSE INSTALLIEREN"
+    log_header "DOCKER INSTALLIEREN"
 
-    log_info "📦 Installiere Docker und Docker Compose über apt..."
+    if command -v docker &>/dev/null && docker compose version &>/dev/null; then
+        log_success "✅ Docker und Compose-Plugin bereits installiert – überspringe Installation"
+    else
+        log_info "📦 Installiere Docker aus dem offiziellen Repository..."
 
-    apt-get remove -y docker docker-engine docker.io containerd runc 2>/dev/null
+        # shellcheck source=/dev/null
+        . /etc/os-release
+        local distro="$ID"
+        local codename="${VERSION_CODENAME:-}"
+        if [[ "$distro" != "ubuntu" && "$distro" != "debian" ]]; then
+            if [[ "${ID_LIKE:-}" == *ubuntu* ]]; then
+                distro="ubuntu"; codename="${UBUNTU_CODENAME:-$codename}"
+            else
+                distro="debian"
+            fi
+        fi
+        [[ -n "$codename" ]] || log_error "❌ Distributions-Codename konnte nicht ermittelt werden."
 
-    apt-get update && apt-get install -y \
-        ca-certificates curl gnupg lsb-release software-properties-common
+        apt-get remove -y docker.io docker-doc docker-compose podman-docker containerd runc 2>/dev/null
 
-    mkdir -p /etc/apt/keyrings
-    curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" | tee /etc/apt/sources.list.d/docker.list > /dev/null
+        apt-get update && apt-get install -y ca-certificates curl gnupg \
+            || log_error "❌ Basispakete konnten nicht installiert werden."
 
-    apt-get update
-    apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+        install -m 0755 -d /etc/apt/keyrings
+        curl -fsSL "https://download.docker.com/linux/$distro/gpg" | gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg \
+            || log_error "❌ Docker-GPG-Schlüssel konnte nicht geladen werden."
+        chmod a+r /etc/apt/keyrings/docker.gpg
 
-    if ! command -v docker-compose &> /dev/null; then
-        curl -SL "https://github.com/docker/compose/releases/download/v$DOCKER_COMPOSE_VERSION/docker-compose-linux-$(uname -m)" -o "$DOCKER_COMPOSE_BIN"
-        chmod +x "$DOCKER_COMPOSE_BIN"
+        echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/$distro $codename stable" \
+            > /etc/apt/sources.list.d/docker.list
+
+        apt-get update && apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin \
+            || log_error "❌ Docker konnte nicht installiert werden."
+
+        systemctl enable --now docker
+        log_success "✅ Docker installiert"
     fi
 
-    if ! id -nG "$SUDO_USER" | grep -qw "docker"; then
-        usermod -aG docker "$SUDO_USER"
-        log_warning "🔄 Benutzer $SUDO_USER zur Docker-Gruppe hinzugefügt. Starte neu für Änderungen."
+    if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != "root" ]]; then
+        if ! id -nG "$SUDO_USER" | grep -qw docker; then
+            usermod -aG docker "$SUDO_USER"
+            log_warning "🔄 Benutzer $SUDO_USER zur Docker-Gruppe hinzugefügt (wirkt nach neuem Login)."
+        fi
     fi
-
-    log_success "✅ Docker und Docker Compose installiert"
 }
 
 # =============================================
-# IMMICH-DATEIEN HERUNTERLADEN
+# ALTE INSTALLATION AUFRÄUMEN
 # =============================================
-download_immich_files() {
-    log_header "IMMICH-DATEIEN HERUNTERLADEN"
-
-    mkdir -p "$CONFIG_DIR" || log_error "❌ Verzeichnis $CONFIG_DIR konnte nicht erstellt werden."
-
-    log_info "📥 Lade Immich-Dateien herunter..."
-    if ! wget -O "$COMPOSE_FILE" "https://github.com/immich-app/immich/releases/latest/download/docker-compose.yml"; then
-        log_error "❌ docker-compose.yml konnte nicht heruntergeladen werden."
-    fi
-
-    if ! wget -O "$ENV_FILE" "https://github.com/immich-app/immich/releases/latest/download/example.env"; then
-        log_error "❌ .env konnte nicht heruntergeladen werden."
-    fi
-
-    log_success "✅ Immich-Dateien erfolgreich heruntergeladen"
+migrate_old_layout() {
+    # Frühere Skriptversion legte alles in eine einzige docker-compose.yml
+    local stamp
+    stamp=$(date +%Y%m%d-%H%M%S)
+    for f in "$CONFIG_DIR/docker-compose.yml" "$CONFIG_DIR/.env"; do
+        if [[ -f "$f" ]]; then
+            mv "$f" "$f.old-$stamp"
+            log_warning "⚠️  Alte Datei verschoben: $f -> $f.old-$stamp"
+        fi
+    done
 }
 
 # =============================================
-# NETZWERK DEFINIEREN
+# IMMICH EINRICHTEN (EIGENES COMPOSE-PROJEKT)
 # =============================================
-define_network() {
-    log_header "NETZWERK DEFINIEREN"
+setup_immich() {
+    log_header "IMMICH EINRICHTEN"
 
-    log_info "🌐 Definiere Netzwerk: $NETWORK_NAME..."
-    sed -i "1i networks:\n  $NETWORK_NAME:\n    driver: bridge\n" "$COMPOSE_FILE"
-    log_success "✅ Netzwerk $NETWORK_NAME definiert"
+    mkdir -p "$IMMICH_DIR" || log_error "❌ Verzeichnis $IMMICH_DIR konnte nicht erstellt werden."
+
+    if [[ -f "$IMMICH_DIR/docker-compose.yml" && -f "$IMMICH_DIR/.env" ]]; then
+        log_info "ℹ️  Immich-Dateien existieren bereits – werden nicht überschrieben."
+    else
+        log_info "📥 Lade Immich-Dateien herunter..."
+        curl -fsSL -o "$IMMICH_DIR/docker-compose.yml" \
+            "https://github.com/immich-app/immich/releases/latest/download/docker-compose.yml" \
+            || log_error "❌ Immich docker-compose.yml konnte nicht heruntergeladen werden."
+        curl -fsSL -o "$IMMICH_DIR/.env" \
+            "https://github.com/immich-app/immich/releases/latest/download/example.env" \
+            || log_error "❌ Immich .env konnte nicht heruntergeladen werden."
+
+        sed -i "s|^DB_PASSWORD=.*|DB_PASSWORD=$IMMICH_DB_PASSWORD|" "$IMMICH_DIR/.env"
+        if grep -q '^#\?\s*TZ=' "$IMMICH_DIR/.env"; then
+            sed -i 's|^#\?\s*TZ=.*|TZ=Europe/Berlin|' "$IMMICH_DIR/.env"
+        else
+            echo "TZ=Europe/Berlin" >> "$IMMICH_DIR/.env"
+        fi
+        chmod 600 "$IMMICH_DIR/.env"
+    fi
+
+    # Port prüfen (Immich nutzt standardmäßig 2283)
+    if ! grep -q "$PORT_IMMICH:" "$IMMICH_DIR/docker-compose.yml"; then
+        log_warning "⚠️  Port $PORT_IMMICH nicht in der Immich-Compose gefunden – bitte Port prüfen."
+    fi
+
+    log_success "✅ Immich eingerichtet ($IMMICH_DIR)"
 }
 
 # =============================================
-# PORTAINER INSTALLIEREN
+# ÜBRIGE DIENSTE (EIGENES COMPOSE-PROJEKT)
 # =============================================
-install_portainer() {
-    log_header "PORTAINER INSTALLIEREN"
+write_stack_files() {
+    log_header "DIENSTE KONFIGURIEREN"
 
-    log_info "📁 Erstelle Portainer-Verzeichnis..."
-    mkdir -p "$CONFIG_DIR/portainer_data" || log_error "❌ Verzeichnis konnte nicht erstellt werden."
+    local puid=1000 pgid=1000
+    if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != "root" ]]; then
+        puid=$(id -u "$SUDO_USER"); pgid=$(id -g "$SUDO_USER")
+    fi
 
-    load_passwords
+    mkdir -p "$STACK_DIR" \
+        "$CONFIG_DIR"/portainer/data \
+        "$CONFIG_DIR"/paperless/{data,media,export,consume,db,redis} \
+        "$CONFIG_DIR"/vaultwarden/data \
+        "$CONFIG_DIR"/heimdall/config \
+        "$CONFIG_DIR"/caddy/{data,config} \
+        || log_error "❌ Verzeichnisse konnten nicht erstellt werden."
+    chown "$puid:$pgid" "$CONFIG_DIR"/paperless/{data,media,export,consume}
 
-    log_info "🔧 Füge Portainer zur docker-compose.yml hinzu..."
-    cat >> "$COMPOSE_FILE" << EOF
+    # Portainer liest das Admin-Passwort aus einer Datei (nur bei Erstinitialisierung)
+    umask 077
+    printf '%s' "$PORTAINER_PASSWORD" > "$CONFIG_DIR/portainer/admin_password"
 
+    # Secrets kommen in die .env, die Compose-Datei selbst enthält keine Passwörter
+    cat > "$STACK_DIR/.env" << EOF
+HOST_IP=$HOST_IP
+CONFIG_DIR=$CONFIG_DIR
+PUID=$puid
+PGID=$pgid
+TZ=Europe/Berlin
+PAPERLESS_ADMIN_PASSWORD=$PAPERLESS_ADMIN_PASSWORD
+PAPERLESS_DB_PASSWORD=$PAPERLESS_DB_PASSWORD
+PAPERLESS_SECRET_KEY=$PAPERLESS_SECRET_KEY
+REDIS_PASSWORD=$REDIS_PASSWORD
+VAULTWARDEN_ADMIN_TOKEN=$VAULTWARDEN_ADMIN_TOKEN
+EOF
+    umask 022
+    chmod 600 "$STACK_DIR/.env"
+
+    # Caddy als HTTPS-Proxy für Vaultwarden (Web-Tresor/Apps brauchen HTTPS).
+    # 'tls internal' = selbstsigniertes Zertifikat einer lokalen Caddy-CA.
+    cat > "$CONFIG_DIR/caddy/Caddyfile" << 'EOF'
+{
+	auto_https disable_redirects
+	default_sni {$HOST_IP}
+	skip_install_trust
+}
+
+https://{$HOST_IP}:8443 {
+	tls internal
+	reverse_proxy vaultwarden:80
+}
+EOF
+
+    cat > "$STACK_DIR/docker-compose.yml" << 'EOF'
+name: docker_services
+
+services:
   portainer:
     image: portainer/portainer-ce:latest
     container_name: portainer
     restart: unless-stopped
+    command: --admin-password-file /run/portainer_admin_password
     security_opt:
       - no-new-privileges:true
     volumes:
       - /etc/localtime:/etc/localtime:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - $CONFIG_DIR/portainer_data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${CONFIG_DIR}/portainer/data:/data
+      - ${CONFIG_DIR}/portainer/admin_password:/run/portainer_admin_password:ro
     ports:
       - "9443:9443"
-    networks:
-      - $NETWORK_NAME
-    environment:
-      - TZ=Europe/Berlin
-      - PORTAINER_ADMIN_PASSWORD=$PORTTAINER_PASSWORD
-EOF
-
-    log_success "✅ Portainer mit Passwort hinzugefügt"
-    log_warning "🔑 Portainer Admin-Passwort: $PORTTAINER_PASSWORD"
-}
-
-# =============================================
-# ZUSÄTZLICHE DIENSTE HINZUFÜGEN (KORRIGIERT!)
-# =============================================
-add_additional_services() {
-    log_header "ZUSÄTZLICHE DIENSTE HINZUFÜGEN"
-
-    load_passwords
-
-    log_info "📁 Erstelle Verzeichnisse..."
-    mkdir -p "$CONFIG_DIR"/{paperless/{data,media,export,consume},postgres/data,redis/data,bitwarden/data,heimdall/config} || \
-        log_error "❌ Verzeichnisse konnten nicht erstellt werden"
-
-    log_info "🔧 Füge Paperless, Bitwarden und Heimdall hinzu..."
-
-    # Paperless
-    cat >> "$COMPOSE_FILE" << EOF
 
   paperless:
     image: ghcr.io/paperless-ngx/paperless-ngx:latest
     container_name: paperless
     restart: unless-stopped
     depends_on:
-      - redis
-      - postgres
+      - paperless-db
+      - paperless-redis
     volumes:
-      - $CONFIG_DIR/paperless/data:/usr/src/paperless/data
-      - $CONFIG_DIR/paperless/media:/usr/src/paperless/media
-      - $CONFIG_DIR/paperless/export:/usr/src/paperless/export
-      - $CONFIG_DIR/paperless/consume:/usr/src/paperless/consume
+      - ${CONFIG_DIR}/paperless/data:/usr/src/paperless/data
+      - ${CONFIG_DIR}/paperless/media:/usr/src/paperless/media
+      - ${CONFIG_DIR}/paperless/export:/usr/src/paperless/export
+      - ${CONFIG_DIR}/paperless/consume:/usr/src/paperless/consume
     environment:
-      - PAPERLESS_REDIS=redis://redis:6379
-      - PAPERLESS_DBHOST=postgres
-      - PAPERLESS_DBNAME=paperless
-      - PAPERLESS_DBUSER=paperless
-      - PAPERLESS_DBPASS=$POSTGRES_PASSWORD
-      - PAPERLESS_ADMIN_USER=admin
-      - PAPERLESS_ADMIN_PASSWORD=$PAPERLESS_ADMIN_PASSWORD
-      - PAPERLESS_TIME_ZONE=Europe/Berlin
+      USERMAP_UID: ${PUID}
+      USERMAP_GID: ${PGID}
+      PAPERLESS_URL: http://${HOST_IP}:8000
+      PAPERLESS_SECRET_KEY: ${PAPERLESS_SECRET_KEY}
+      PAPERLESS_REDIS: redis://:${REDIS_PASSWORD}@paperless-redis:6379
+      PAPERLESS_DBHOST: paperless-db
+      PAPERLESS_DBNAME: paperless
+      PAPERLESS_DBUSER: paperless
+      PAPERLESS_DBPASS: ${PAPERLESS_DB_PASSWORD}
+      PAPERLESS_ADMIN_USER: admin
+      PAPERLESS_ADMIN_PASSWORD: ${PAPERLESS_ADMIN_PASSWORD}
+      PAPERLESS_TIME_ZONE: ${TZ}
+      PAPERLESS_OCR_LANGUAGE: deu+eng
     ports:
       - "8000:8000"
-    networks:
-      - $NETWORK_NAME
 
-  postgres:
-    image: postgres:15
-    container_name: postgres
+  paperless-db:
+    image: postgres:16
+    container_name: paperless-db
     restart: unless-stopped
     volumes:
-      - $CONFIG_DIR/postgres/data:/var/lib/postgresql/data
+      - ${CONFIG_DIR}/paperless/db:/var/lib/postgresql/data
     environment:
-      - POSTGRES_DB=paperless
-      - POSTGRES_USER=paperless
-      - POSTGRES_PASSWORD=$POSTGRES_PASSWORD
-    networks:
-      - $NETWORK_NAME
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      POSTGRES_PASSWORD: ${PAPERLESS_DB_PASSWORD}
 
-  redis:
+  paperless-redis:
     image: redis:7
-    container_name: redis
+    container_name: paperless-redis
     restart: unless-stopped
-    command: redis-server --requirepass $REDIS_PASSWORD
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
     volumes:
-      - $CONFIG_DIR/redis/data:/data
-    networks:
-      - $NETWORK_NAME
-EOF
+      - ${CONFIG_DIR}/paperless/redis:/data
 
-    # Bitwarden (KORRIGIERT - restart gehört NICHT in volumes!)
-    cat >> "$COMPOSE_FILE" << EOF
-
-  bitwarden:
+  vaultwarden:
     image: vaultwarden/server:latest
-    container_name: bitwarden
+    container_name: vaultwarden
     restart: unless-stopped
     volumes:
-      - $CONFIG_DIR/bitwarden/data:/data
+      - ${CONFIG_DIR}/vaultwarden/data:/data
     environment:
-      - ROCKET_ENV=production
-      - SIGNUPS_ALLOWED=false
-      - ADMIN_TOKEN=$BITWARDEN_ADMIN_TOKEN
-      - ADMIN_PASSWORD=$BITWARDEN_ADMIN_PASSWORD
-    ports:
-      - "8080:80"
-    networks:
-      - $NETWORK_NAME
-EOF
+      DOMAIN: https://${HOST_IP}:8443
+      SIGNUPS_ALLOWED: "false"
+      INVITATIONS_ALLOWED: "true"
+      ADMIN_TOKEN: ${VAULTWARDEN_ADMIN_TOKEN}
+    # kein Port nach außen – Zugriff nur über Caddy (HTTPS)
 
-    # Heimdall
-    cat >> "$COMPOSE_FILE" << EOF
+  caddy:
+    image: caddy:2
+    container_name: vaultwarden-proxy
+    restart: unless-stopped
+    depends_on:
+      - vaultwarden
+    environment:
+      HOST_IP: ${HOST_IP}
+    volumes:
+      - ${CONFIG_DIR}/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${CONFIG_DIR}/caddy/data:/data
+      - ${CONFIG_DIR}/caddy/config:/config
+    ports:
+      - "8443:8443"
 
   heimdall:
     image: lscr.io/linuxserver/heimdall:latest
     container_name: heimdall
     restart: unless-stopped
     environment:
-      - PUID=1000
-      - PGID=1000
-      - TZ=Europe/Berlin
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
     volumes:
-      - $CONFIG_DIR/heimdall/config:/config
+      - ${CONFIG_DIR}/heimdall/config:/config
     ports:
       - "8081:80"
-    networks:
-      - $NETWORK_NAME
 EOF
 
-    log_success "✅ Alle Dienste mit korrekter Struktur hinzugefügt"
+    docker compose --project-directory "$STACK_DIR" -f "$STACK_DIR/docker-compose.yml" config -q \
+        || log_error "❌ Die erzeugte docker-compose.yml ist ungültig."
+
+    log_success "✅ Dienste konfiguriert ($STACK_DIR)"
 }
 
 # =============================================
-# PORTS ANPASSEN
+# COMPOSE-HILFSFUNKTIONEN
 # =============================================
-adjust_ports() {
-    log_header "PORTS ANPASSEN"
-
-    log_info "🔧 Passe Ports an..."
-
-    sed -i 's/9000:9000/9443:9443/g' "$COMPOSE_FILE" 2>/dev/null
-    sed -i 's/3001:3001/2283:3001/g' "$COMPOSE_FILE" 2>/dev/null
-
-    if [[ -f "$ENV_FILE" ]]; then
-        sed -i "s|IMMICH_SERVER_URL=http://localhost:3001|IMMICH_SERVER_URL=http://$HOST_IP:2283|g" "$ENV_FILE"
-    fi
-
-    log_success "✅ Ports angepasst"
+compose() {
+    local dir="$1"; shift
+    docker compose --project-directory "$dir" -f "$dir/docker-compose.yml" "$@"
 }
 
-# =============================================
-# DIENSTE STARTEN
-# =============================================
+pull_and_up() {
+    local dir="$1" name="$2"
+    log_info "📥 $name: Lade Images herunter (kann einige Minuten dauern)..."
+    timeout 1800 compose "$dir" pull || log_error "❌ $name: Images konnten nicht geladen werden."
+    log_info "🚀 $name: Starte Container..."
+    compose "$dir" up -d --remove-orphans || log_error "❌ $name: Container konnten nicht gestartet werden. Siehe $LOG_FILE"
+}
+
+# Wartet, bis alle Dienste eines Projekts laufen (max. 3 Minuten)
+wait_for_running() {
+    local dir="$1" name="$2" total running _
+    total=$(compose "$dir" config --services | wc -l)
+    for _ in $(seq 1 36); do
+        running=$(compose "$dir" ps --services --status running | wc -l)
+        if [[ "$running" -eq "$total" ]]; then
+            log_success "✅ $name: alle $total Container laufen"
+            return 0
+        fi
+        sleep 5
+    done
+    log_warning "⚠️  $name: nur $running von $total Containern laufen:"
+    compose "$dir" ps
+    return 1
+}
+
 start_services() {
     log_header "DIENSTE STARTEN"
 
-    log_info "📥 Lade Images herunter (kann einige Minuten dauern)..."
-    if ! timeout 900 docker-compose -f "$COMPOSE_FILE" pull; then
-        log_error "❌ Images konnten nicht heruntergeladen werden. Prüfe Internetverbindung."
-    fi
+    pull_and_up "$IMMICH_DIR" "Immich"
+    pull_and_up "$STACK_DIR" "Stack"
 
-    log_info "🚀 Starte Docker-Dienste..."
-    if ! docker-compose -f "$COMPOSE_FILE" up -d; then
-        log_error "❌ Dienste konnten nicht gestartet werden. Prüfe: $LOG_FILE"
-    fi
-
-    sleep 45
-    if docker ps | grep -q "immich-server"; then
-        log_success "✅ Alle Dienste laufen erfolgreich!"
-    else
-        log_error "⚠️  Einige Dienste konnten nicht gestartet werden. Prüfe Logs: $LOG_FILE"
-    fi
+    local ok=0
+    wait_for_running "$IMMICH_DIR" "Immich" || ok=1
+    wait_for_running "$STACK_DIR" "Stack" || ok=1
+    [[ $ok -eq 0 ]] || log_error "❌ Nicht alle Dienste laufen. Logs: docker compose -f <dir>/docker-compose.yml logs"
 }
 
 # =============================================
-# PASSWÖRTER LADEN
+# UPDATE
 # =============================================
-load_passwords() {
-    if [[ ! -f "$SECRETS_FILE" ]]; then
-        log_error "❌ Passwortdatei nicht gefunden!"
-    fi
-    source "$SECRETS_FILE"
+update_services() {
+    log_header "DIENSTE AKTUALISIEREN"
+
+    [[ -f "$SECRETS_FILE" && -f "$IMMICH_DIR/docker-compose.yml" ]] \
+        || log_error "❌ Keine bestehende Installation gefunden. Bitte zuerst ohne --update ausführen."
+
+    log_info "🔄 Aktualisiere Docker-Pakete..."
+    apt-get update && apt-get install -y --only-upgrade docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin \
+        || log_warning "⚠️  Docker-Pakete konnten nicht aktualisiert werden."
+
+    log_warning "ℹ️  Vor Immich-Updates die Release-Notes lesen: https://github.com/immich-app/immich/releases"
+
+    write_stack_files
+    start_services
 }
 
 # =============================================
 # ZUGRIFFSDATEN ANZEIGEN
 # =============================================
+# Passwörter nur aufs Terminal (FD 3), nicht ins Log
 show_access_info() {
-    load_passwords
+    local B="$BOLD" N="$NC"
+    {
+        echo -e "\n${GREEN}${B}===============================================================================${N}"
+        echo -e "${GREEN}${B}=== ZUGRIFFSDATEN FÜR DEINEN DOCKER-STACK ===${N}"
+        echo -e "${GREEN}${B}===============================================================================${N}"
 
-    echo -e "\n${GREEN}${BOLD}===============================================================================${NC}"
-    echo -e "${GREEN}${BOLD}=== ZUGRIFFSDATEN FÜR DEINEN DOCKER-STACK ===${NC}"
-    echo -e "${GREEN}${BOLD}===============================================================================${NC}"
+        echo -e "\n${CYAN}🌐 Web-Interfaces:${N}"
+        echo -e "  📁 Portainer       ${B}https://$HOST_IP:$PORT_PORTAINER${N}   (Benutzer: admin)"
+        echo -e "  📁 Immich          ${B}http://$HOST_IP:$PORT_IMMICH${N}    (Admin beim ersten Aufruf anlegen)"
+        echo -e "  📁 Paperless       ${B}http://$HOST_IP:$PORT_PAPERLESS${N}    (Benutzer: admin)"
+        echo -e "  📁 Vaultwarden     ${B}https://$HOST_IP:$PORT_VAULTWARDEN${N}   (Admin-Panel: /admin)"
+        echo -e "  📁 Heimdall        ${B}http://$HOST_IP:$PORT_HEIMDALL${N}"
 
-    echo -e "\n${CYAN}🌐 Web-Interfaces:${NC}"
-    echo "  📁 Portainer       ${BOLD}https://$HOST_IP:9443${NC}"
-    echo "  📁 Immich          ${BOLD}http://$HOST_IP:2283${NC}"
-    echo "  📁 Paperless       ${BOLD}http://$HOST_IP:8000${NC}"
-    echo "  📁 Bitwarden       ${BOLD}http://$HOST_IP:8080${NC}"
-    echo "  📁 Heimdall        ${BOLD}http://$HOST_IP:8081${NC}"
+        echo -e "\n${CYAN}🔐 WICHTIGE PASSWÖRTER:${N}"
+        echo -e "  🔑 Portainer admin:          ${B}$PORTAINER_PASSWORD${N}"
+        echo -e "  🔑 Paperless admin:          ${B}$PAPERLESS_ADMIN_PASSWORD${N}"
+        echo -e "  🔑 Vaultwarden Admin-Token:  ${B}$VAULTWARDEN_ADMIN_TOKEN${N}"
 
-    echo -e "\n${CYAN}🔐 WICHTIGE PASSWÖRTER:${NC}"
-    echo "  🔑 Portainer Admin:      ${BOLD}$PORTTAINER_PASSWORD${NC}"
-    echo "  🔑 Paperless Admin:      ${BOLD}$PAPERLESS_ADMIN_PASSWORD${NC}"
-    echo "  🔑 Bitwarden Admin:      ${BOLD}$BITWARDEN_ADMIN_PASSWORD${NC}"
-    echo "  🔑 Bitwarden Admin Token: ${BOLD}$BITWARDEN_ADMIN_TOKEN${NC}"
+        echo -e "\n${CYAN}📂 Verzeichnisse:${N}"
+        echo -e "  📁 Konfiguration:  ${B}$CONFIG_DIR${N}"
+        echo -e "  📁 Passwörter:     ${B}$SECRETS_FILE${N}  (anzeigen: sudo cat $SECRETS_FILE)"
+        echo -e "  📁 Log:            ${B}$LOG_FILE${N}"
 
-    echo -e "\n${CYAN}📂 Verzeichnisse:${NC}"
-    echo "  📁 Konfigurationen:      ${BOLD}$CONFIG_DIR${NC}"
-    echo "  📁 Passwörter:           ${BOLD}$SECRETS_FILE${NC}"
-    echo "  📁 Logs:                 ${BOLD}$LOG_FILE${NC}"
-
-    echo -e "\n${YELLOW}${BOLD}⚠️  WICHTIG:${NC} Speichere die Passwörter sicher!"
-    echo -e "${GREEN}${BOLD}✅ Installation abgeschlossen!${NC}\n"
+        echo -e "\n${YELLOW}${B}⚠️  Hinweise:${N}"
+        echo -e "  • Vaultwarden nutzt ein selbstsigniertes Zertifikat (Browser-Warnung ist normal)."
+        echo -e "    Für die Bitwarden-Apps die Caddy-CA importieren:"
+        echo -e "    $CONFIG_DIR/caddy/data/caddy/pki/authorities/local/root.crt"
+        echo -e "  • Registrierung ist aus – neue Nutzer im Vaultwarden-Admin-Panel einladen."
+        echo -e "  • Portainer: Passwort gilt nur bei der Ersteinrichtung."
+        echo -e "\n${GREEN}${B}✅ Fertig!${N}\n"
+    } >&3
 }
 
 # =============================================
 # HAUPTPROGRAMM
 # =============================================
 main() {
-    for arg in "$@"; do
-        if [[ "$arg" == "-h" || "$arg" == "--help" ]]; then
-            show_help
-        elif [[ "$arg" == "-update" || "$arg" == "--update" ]]; then
-            update_services
-            exit 0
-        fi
-    done
-
+    parse_args "$@"
+    check_root
+    setup_logging
     check_system
-    get_host_ip "$@"
-    generate_passwords
-    install_docker_apt
-    download_immich_files
-    define_network
-    install_portainer
-    add_additional_services
-    adjust_ports
-    start_services
+
+    if [[ "$MODE" == "update" ]]; then
+        [[ -n "$HOST_IP" ]] && local cli_ip="$HOST_IP"
+        # shellcheck source=/dev/null
+        source "$SECRETS_FILE" 2>/dev/null || log_error "❌ $SECRETS_FILE nicht gefunden. Bitte zuerst installieren."
+        [[ -n "${cli_ip:-}" ]] && HOST_IP="$cli_ip"
+        get_host_ip
+        load_or_generate_secrets
+        update_services
+    else
+        get_host_ip
+        load_or_generate_secrets
+        install_docker_apt
+        migrate_old_layout
+        setup_immich
+        write_stack_files
+        start_services
+    fi
+
     show_access_info
 }
 
