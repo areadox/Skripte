@@ -21,6 +21,29 @@ Einzelne Dienste lassen sich abschalten, z. B. mit `stack_enable_immich: false`.
 
 ---
 
+## Hardware-Voraussetzungen
+
+| | ohne Immich | mit Immich |
+|---|---|---|
+| **CPU** | 2 Kerne (empfohlen 4) | 4 Kerne (empfohlen 4 oder mehr) |
+| **RAM** | 4 GB (empfohlen 8 GB) | 8 GB (empfohlen 12–16 GB) |
+| **Speicher für System und Images** | 25 GB | 45 GB |
+| **Speicher für Daten** | zusätzlich: Dokumente | zusätzlich: Dokumente, Fotos und Videos |
+
+- **Betriebssystem:** Debian 12/13 oder Ubuntu 22.04/24.04, jeweils 64 Bit (amd64 oder arm64).
+- **CPU-Typ bei VMs:** Das Machine-Learning-Image von Immich braucht auf amd64 mindestens den Befehlssatz **x86-64-v2**. In Proxmox den CPU-Typ z. B. auf `host` oder `x86-64-v2-AES` stellen, nicht `kvm64`.
+- **SSD empfohlen,** vor allem für die Datenbanken. Die Immich-Datenbank darf nie auf einer Netzwerkfreigabe liegen.
+- **Ubuntu mit LVM:** Der Installer nutzt oft nur einen Teil der Platte. Den Rest gibst du mit `lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv` frei.
+- **Backup-Ziel:** Es sollte mindestens 1,5-mal so groß sein wie die Daten und auf einem anderen Gerät liegen (externe Platte, NAS oder Cloud).
+
+**Woher die Werte kommen:**
+- **Immich** braucht laut [offizieller Doku](https://docs.immich.app/install/requirements) mindestens 6 GB RAM und 2 Kerne, empfohlen sind 8 GB und 4 Kerne.
+- **Paperless** braucht für die Texterkennung (OCR) zusätzlich etwa 1–2 GB RAM und kurzzeitig viel CPU.
+- **Portainer, Vaultwarden, Heimdall und Caddy** zusammen brauchen unter 1 GB RAM.
+- **Die Images** benötigen beim ersten Download etwa 15 GB für Immich und 4 GB für Paperless. Dazu kommen Reserve und das Betriebssystem. Das Playbook prüft den freien Platz vor dem Download.
+
+---
+
 ## Variante 1: Ein Server, direkt darauf installieren
 
 ```bash
