@@ -66,6 +66,8 @@ Im Terminal erscheint ein Link mit Zugangscode, z. B. `https://192.168.1.10:8888
 
 Im Formular wählst du die Dienste, optional Domain und DNS-Anbieter und das Backup-Ziel. Der benötigte Speicherplatz wird direkt angezeigt. Nach einem Klick auf **Installieren** siehst du den Fortschritt live. Am Ende zeigt die Seite die Adressen, die Zugangsdaten und das Backup-Passwort zum Notieren an.
 
+Mit **Drucken / als PDF speichern** bekommst du ein einseitiges **Zugangsdatenblatt** für den Tresor. Darauf stehen alle Adressen und Passwörter, Backup-Ziel und Backup-Passwort, eine Kurzanleitung zur Wiederherstellung und Felder für Aufbewahrungsort und Unterschrift.
+
 - Der Installer ist nur mit dem Zugangscode erreichbar und läuft nur während der Einrichtung. Er beendet sich mit **Installer beenden** oder nach 60 Minuten ohne Aktivität.
 - Er schreibt dieselbe `ansible/inventory/local.yml` wie die Abfrage im Terminal. Die beiden Wege sind also austauschbar.
 - Spätere Änderungen: `--web` erneut starten. Gespeicherte Zugangsdaten bleiben erhalten, wenn du die Felder leer lässt. Ein vorhandenes Backup-Passwort wird nie geändert.

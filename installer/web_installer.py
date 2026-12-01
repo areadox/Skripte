@@ -375,6 +375,18 @@ def result_info():
         "backup_password_new": bool(s.get("backup_password_generated")),
         "secrets_file": f"{STACK_DIR}/.secrets",
         "hints": hints,
+        # Zusatzangaben für das Zugangsdatenblatt zum Ausdrucken
+        "sheet": {
+            "hostname": socket.gethostname(),
+            "host_ip": s.get("host_ip", ""),
+            "domain": s.get("domain", ""),
+            "created": datetime.datetime.now().strftime("%d.%m.%Y %H:%M"),
+            "backup_enabled": bool(s.get("backup_enabled")),
+            "backup_repository": s.get("backup_repository", ""),
+            "backup_schedule": str(load_hostvars().get("stack_backup_schedule")
+                                   or role_default("stack_backup_schedule")),
+            "stack_dir": STACK_DIR,
+        },
     }
 
 

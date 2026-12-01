@@ -64,6 +64,32 @@
   .banner.err { border-color: var(--err); }
   a { color: var(--accent); }
   .copy { font-size: .8rem; padding: 3px 8px; margin-left: 6px; }
+
+  /* ---------- Zugangsdatenblatt (nur beim Drucken sichtbar) ---------- */
+  #sheet { display: none; }
+  @media print {
+    @page { size: A4; margin: 12mm 14mm; }
+    body { background: #fff; color: #000; font-size: 9.5pt; line-height: 1.35; }
+    main > *:not(#sheet) { display: none !important; }
+    main { max-width: none; padding: 0; }
+    #sheet { display: block; color: #000; }
+    #sheet h1 { font-size: 15pt; margin: 0 0 1mm; }
+    #sheet h2 { font-size: 10.5pt; margin: 4mm 0 1.5mm; padding-bottom: .6mm; border-bottom: 1.2pt solid #000; }
+    #sheet .meta { color: #333; margin: 0 0 2mm; }
+    #sheet .conf { border: 1.8pt solid #000; padding: 1.8mm 3mm; font-weight: 700; margin: 2mm 0; }
+    #sheet table { width: 100%; border-collapse: collapse; }
+    #sheet td { border: 0.75pt solid #999; padding: 1mm 2.2mm; color: #000; vertical-align: top; }
+    #sheet td:first-child { width: 36%; color: #000; }
+    #sheet .mono { font-family: "DejaVu Sans Mono", Consolas, "Courier New", monospace; font-size: 9.5pt;
+                   letter-spacing: .3pt; word-break: break-all; background: none; padding: 0; }
+    #sheet .pw { font-weight: 700; font-size: 11pt; }
+    #sheet ol, #sheet ul { margin: 1mm 0; padding-left: 6mm; }
+    #sheet li { margin: .4mm 0; }
+    #sheet .sign td { height: 7.5mm; }
+    #sheet .small { font-size: 8.5pt; color: #333; margin: 1mm 0 0; }
+    #sheet section { break-inside: avoid; }
+    a { color: #000; text-decoration: none; }
+  }
 </style>
 </head>
 <body>
@@ -187,11 +213,21 @@
       <h2>Hinweise</h2>
       <ul id="hints"></ul>
     </div>
+    <div class="card">
+      <h2>Zugangsdatenblatt</h2>
+      <p>Alle Adressen, Passwörter und die Anleitung zur Wiederherstellung auf einer Seite –
+         zum Ausdrucken oder als PDF (im Druckdialog „Als PDF speichern“ wählen).
+         <b>Vertraulich</b>: Ausdruck im Tresor aufbewahren, PDF nicht unverschlüsselt ablegen.</p>
+      <button type="button" id="print_btn">🖨 Drucken / als PDF speichern</button>
+    </div>
     <div class="actions">
-      <button type="button" id="finish_btn">Installer beenden</button>
-      <span class="hint">Der Installer läuft nur während der Installation.</span>
+      <button type="button" id="finish_btn" class="secondary">Installer beenden</button>
+      <span class="hint">Vorher ausdrucken – danach sind die Daten nur noch auf dem Server einsehbar.</span>
     </div>
   </section>
+
+  <!-- ===================== DRUCKBLATT ===================== -->
+  <div id="sheet"></div>
 
   <section id="bye" class="card hidden">
     <h2>Installer beendet</h2>
@@ -421,9 +457,94 @@ function showResult(res) {
   const hl = $("hints"); hl.innerHTML = "";
   for (const h of res.hints) hl.appendChild(el("li", {text: h}));
   show("hints_card", res.hints.length > 0);
+  buildSheet(res);
   show("result", true);
   $("result").scrollIntoView({behavior: "smooth"});
 }
+
+/* ---------- Zugangsdatenblatt ---------- */
+function sheetTable(rows, monoCol) {
+  const t = el("table");
+  for (const [a, b, cls] of rows) {
+    t.appendChild(el("tr", {}, [el("td", {text: a}),
+      el("td", {}, [el("span", {class: monoCol ? "mono " + (cls || "") : (cls || ""), text: b})])]));
+  }
+  return t;
+}
+
+function scheduleText(cal) {
+  const m = /^\*-\*-\* (\d{2}):(\d{2})(:\d{2})?$/.exec(cal || "");
+  return m ? "täglich " + m[1] + ":" + m[2] + " Uhr" : cal;
+}
+
+function buildSheet(res) {
+  const m = res.sheet, sh = $("sheet");
+  sh.innerHTML = "";
+  sh.appendChild(el("h1", {text: "Docker-Stack – Zugangsdaten"}));
+  sh.appendChild(el("p", {class: "meta", text:
+    "Server: " + m.hostname + " (" + m.host_ip + ")" + (m.domain ? "  ·  Domain: " + m.domain : "") +
+    "  ·  erstellt am " + m.created}));
+  sh.appendChild(el("div", {class: "conf", text:
+    "VERTRAULICH – enthält alle Passwörter. Im Tresor aufbewahren, nicht offen liegen lassen."}));
+
+  const s1 = el("section"); s1.appendChild(el("h2", {text: "Dienste"}));
+  s1.appendChild(sheetTable(res.urls.map((u) => [u.title, u.url]), true));
+  sh.appendChild(s1);
+
+  const s2 = el("section"); s2.appendChild(el("h2", {text: "Zugangsdaten"}));
+  const rows = res.credentials.map((c) => [c.label, c.value || "siehe " + res.secrets_file, "pw"]);
+  s2.appendChild(sheetTable(rows, true));
+  s2.appendChild(el("p", {class: "small", text:
+    "Alle Passwörter liegen auch auf dem Server: sudo cat " + res.secrets_file +
+    "  ·  Immich: Admin-Konto wird beim ersten Aufruf angelegt (hier eintragen): ______________________"}));
+  sh.appendChild(s2);
+
+  const s3 = el("section"); s3.appendChild(el("h2", {text: "Backup"}));
+  if (m.backup_enabled) {
+    s3.appendChild(sheetTable([
+      ["Backup-Ziel (restic-Repository)", m.backup_repository],
+      ["Backup-Passwort", res.backup_password || "", "pw"],
+      ["Zeitplan", scheduleText(m.backup_schedule)],
+      ["Aufbewahrung", "7 täglich, 4 wöchentlich, 12 monatlich"],
+    ], true));
+    s3.appendChild(el("p", {class: "small", text:
+      "Ohne das Backup-Passwort ist keine Wiederherstellung möglich – es gibt keinen Ersatz."}));
+  } else {
+    s3.appendChild(el("p", {text: "Kein Backup eingerichtet!"}));
+  }
+  sh.appendChild(s3);
+
+  if (m.backup_enabled) {
+    const s4 = el("section"); s4.appendChild(el("h2", {text: "Wiederherstellung (Kurzfassung)"}));
+    const ol = el("ol");
+    for (const step of [
+      "Neuen Server (Debian/Ubuntu) aufsetzen, restic installieren: apt install restic",
+      "Daten zurückholen: restic -r " + m.backup_repository + " restore latest --target /",
+      "Repository erneut auschecken und sudo ./Docker_stack.sh --web ausführen (gleiche Einstellungen; die wiederhergestellte .secrets sorgt für passende Passwörter)",
+      "Datenbanken aus " + m.stack_dir + "/backup-dumps einspielen – genaue Befehle: README.md, Abschnitt „Wiederherstellen“",
+    ]) ol.appendChild(el("li", {text: step}));
+    s4.appendChild(ol);
+    sh.appendChild(s4);
+  }
+
+  if (res.hints.some((h) => !h.startsWith("Immich:"))) {
+    const s5 = el("section"); s5.appendChild(el("h2", {text: "Hinweise"}));
+    const ul = el("ul");
+    for (const h of res.hints) if (!h.startsWith("Immich:")) ul.appendChild(el("li", {text: h}));
+    s5.appendChild(ul);
+    sh.appendChild(s5);
+  }
+
+  const s6 = el("section"); s6.appendChild(el("h2", {text: "Verwahrung"}));
+  const t = el("table", {class: "sign"});
+  for (const label of ["Aufbewahrungsort", "Zuständig (Name)", "Datum / Unterschrift"]) {
+    t.appendChild(el("tr", {}, [el("td", {text: label}), el("td")]));
+  }
+  s6.appendChild(t);
+  sh.appendChild(s6);
+}
+
+$("print_btn").addEventListener("click", () => window.print());
 
 document.addEventListener("click", async (ev) => {
   const id = ev.target.getAttribute && ev.target.getAttribute("data-copy");
