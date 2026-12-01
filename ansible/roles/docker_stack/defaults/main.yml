@@ -21,6 +21,12 @@ stack_enable_immich: true
 stack_enable_paperless: true
 stack_enable_vaultwarden: true
 stack_enable_heimdall: true
+# Zusatzpaket Betrieb/Sicherheit
+stack_enable_uptime_kuma: true      # Überwachung + Benachrichtigung
+stack_enable_diun: true             # meldet neue Image-Versionen (installiert nichts)
+stack_enable_wg_easy: false         # VPN – braucht stack_vpn_host + Portfreigabe am Router
+stack_enable_adguard: false         # interner DNS + Werbefilter
+stack_enable_auto_updates: true     # automatische Sicherheitsupdates des Betriebssystems
 
 # --- Feste Versionen ---------------------------------------------------------
 # Updates: Version hier (oder im Inventory) hochsetzen, Release-Notes lesen,
@@ -33,6 +39,10 @@ stack_version_paperless_redis: "7.4.12"
 stack_version_vaultwarden: "1.37.5"
 stack_version_heimdall: "v2.8.4-ls376"
 stack_version_caddy: "2.11.9"
+stack_version_uptime_kuma: "2.5.13"
+stack_version_diun: "4.34.0"
+stack_version_wg_easy: "15.5.0"
+stack_version_adguard: "v1.0.0"
 
 # --- Paperless -----------------------------------------------------------------
 stack_paperless_ocr_language: deu+eng
@@ -43,6 +53,9 @@ stack_port_immich: 2283
 stack_port_paperless: 8000
 stack_port_vaultwarden: 8443
 stack_port_heimdall: 8081
+stack_port_uptime_kuma: 3001
+stack_port_wg_easy: 51821           # Web-Oberfläche (HTTPS über Caddy)
+stack_port_adguard: 3000
 
 # --- Internes HTTPS mit Domain -------------------------------------------------
 # Leer lassen = Zugriff über IP + Ports (Vaultwarden mit selbstsigniertem Zertifikat).
@@ -76,6 +89,9 @@ stack_subdomain_immich: fotos
 stack_subdomain_paperless: dokumente
 stack_subdomain_vaultwarden: vault
 stack_subdomain_heimdall: start
+stack_subdomain_uptime_kuma: status
+stack_subdomain_wg_easy: vpn
+stack_subdomain_adguard: dns
 
 # --- Backup (restic) ---------------------------------------------------------
 stack_backup_enabled: true
@@ -106,3 +122,38 @@ stack_backup_immich_thumbnails: false
 stack_skip_disk_check: false
 # Puffer zusätzlich zu den Images (GB)
 stack_disk_reserve_gb: 3
+
+# --- E-Mail-Versand (optional) -------------------------------------------------
+# Wird genutzt für: Diun (Update-Meldungen), Vaultwarden (Einladungen),
+# Paperless (Passwort vergessen). Leer = kein Mailversand.
+stack_smtp_host: ""
+stack_smtp_port: 587
+stack_smtp_security: starttls       # starttls | force_tls (meist Port 465) | off
+stack_smtp_username: ""
+stack_smtp_password: ""             # in Ansible Vault ablegen
+stack_smtp_from: ""                 # z.B. server@firma.de
+# Empfänger für Meldungen (Diun)
+stack_notify_email: ""
+
+# --- Diun ----------------------------------------------------------------------
+# Wann nach neuen Versionen gesucht wird (Cron, hier: montags 06:00)
+stack_diun_schedule: "0 6 * * 1"
+# Weitere Benachrichtigungswege als Umgebungsvariablen, z.B. Teams:
+#   { DIUN_NOTIF_TEAMS_WEBHOOKURL: "https://..." }  – siehe https://crazymax.dev/diun/
+stack_diun_extra_env: {}
+
+# --- VPN (wg-easy) -------------------------------------------------------------
+# Öffentliche Adresse, unter der der Server von außen erreichbar ist
+# (DynDNS-Name oder feste IP). Am Router UDP-Port stack_vpn_port auf
+# stack_host_ip weiterleiten.
+stack_vpn_host: ""
+stack_vpn_port: 51820
+# Netze, die über das VPN erreichbar sind (Split-Tunnel): Firmennetz + VPN-Netz
+stack_vpn_allowed_ips: "{{ ansible_default_ipv4.network }}/{{ ansible_default_ipv4.prefix }},10.8.0.0/24"
+# DNS-Server für VPN-Geräte (leer = AdGuard, falls aktiv, sonst 1.1.1.1)
+stack_vpn_dns: ""
+
+# --- Automatische Sicherheitsupdates -----------------------------------------------
+# Docker-Pakete sind bewusst ausgenommen (nur Sicherheitsupdates der Distribution).
+stack_auto_updates_reboot: false    # bei Bedarf automatisch neu starten?
+stack_auto_updates_reboot_time: "04:00"

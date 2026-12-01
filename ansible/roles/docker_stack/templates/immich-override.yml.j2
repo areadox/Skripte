@@ -1,7 +1,16 @@
 # {{ ansible_managed }}
 # Ergänzt die Original-Compose-Datei von Immich.
 services:
+{% if stack_enable_diun | bool %}
+  immich-machine-learning:
+    labels:
+      diun.enable: "true"
+{% endif %}
   immich-server:
+{% if stack_enable_diun | bool %}
+    labels:
+      diun.enable: "true"
+{% endif %}
 {% if _stack_domain_mode | bool %}
     # Kein direkter Port – Zugriff nur über Caddy (https://{{ stack_subdomain_immich }}.{{ stack_domain }})
     ports: !reset []

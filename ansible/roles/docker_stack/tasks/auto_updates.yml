@@ -1,0 +1,32 @@
+---
+# Sicherheitsupdates des Betriebssystems automatisch einspielen (unattended-upgrades).
+# Es gelten die Standard-Quellen der Distribution (Sicherheitsupdates); die
+# Docker-Pakete werden dadurch NICHT automatisch aktualisiert.
+
+- name: Unattended-upgrades installieren
+  ansible.builtin.apt:
+    name: [unattended-upgrades, apt-listchanges]
+    state: present
+  when: stack_enable_auto_updates | bool
+
+- name: Automatische Updates ein- bzw. ausschalten
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    mode: "0644"
+    content: |
+      // {{ ansible_managed }}
+      APT::Periodic::Update-Package-Lists "{{ '1' if stack_enable_auto_updates | bool else '0' }}";
+      APT::Periodic::Unattended-Upgrade "{{ '1' if stack_enable_auto_updates | bool else '0' }}";
+      APT::Periodic::AutocleanInterval "7";
+
+- name: Neustart-Verhalten festlegen
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/52unattended-upgrades-docker-stack
+    mode: "0644"
+    content: |
+      // {{ ansible_managed }}
+      Unattended-Upgrade::Automatic-Reboot "{{ stack_auto_updates_reboot | bool | lower }}";
+      Unattended-Upgrade::Automatic-Reboot-Time "{{ stack_auto_updates_reboot_time }}";
+      Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+      Unattended-Upgrade::Remove-Unused-Dependencies "true";
+  when: stack_enable_auto_updates | bool

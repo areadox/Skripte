@@ -42,13 +42,24 @@ IDLE_TIMEOUT = 60 * 60          # Sekunden ohne Anfrage, bis der Installer sich 
 STACK_DIR = "/opt/docker_services"
 
 SERVICES = [
-    # name, Titel, Beschreibung, Subdomain, Port ohne Domain, Schema ohne Domain
-    ("portainer", "Portainer", "Verwaltung der Docker-Container", "portainer", 9443, "https"),
-    ("immich", "Immich", "Fotos und Videos (braucht viel Speicher)", "fotos", 2283, "http"),
-    ("paperless", "Paperless-ngx", "Dokumentenarchiv mit Texterkennung", "dokumente", 8000, "http"),
-    ("vaultwarden", "Vaultwarden", "Passwortmanager (Bitwarden-kompatibel)", "vault", 8443, "https"),
-    ("heimdall", "Heimdall", "Startseite mit Links", "start", 8081, "http"),
+    # name, Titel, Beschreibung, Subdomain (None = keine Weboberfläche), Port ohne Domain,
+    # Schema ohne Domain, Gruppe, standardmäßig aktiv
+    ("portainer", "Portainer", "Verwaltung der Docker-Container", "portainer", 9443, "https", "apps", True),
+    ("immich", "Immich", "Fotos und Videos (braucht viel Speicher)", "fotos", 2283, "http", "apps", True),
+    ("paperless", "Paperless-ngx", "Dokumentenarchiv mit Texterkennung", "dokumente", 8000, "http", "apps", True),
+    ("vaultwarden", "Vaultwarden", "Passwortmanager (Bitwarden-kompatibel)", "vault", 8443, "https", "apps", True),
+    ("heimdall", "Heimdall", "Startseite mit Links", "start", 8081, "http", "apps", True),
+    ("uptime_kuma", "Uptime Kuma", "Überwacht die Dienste und meldet Ausfälle", "status", 3001, "http", "ops", True),
+    ("diun", "Diun", "Meldet neue Versionen der Dienste per E-Mail (installiert nichts selbst)",
+     None, None, None, "ops", True),
+    ("auto_updates", "Automatische Sicherheitsupdates", "Sicherheitsupdates des Betriebssystems automatisch einspielen",
+     None, None, None, "ops", True),
+    ("wg_easy", "VPN (WireGuard)", "Sicherer Zugriff von unterwegs – braucht Portfreigabe am Router",
+     "vpn", 51821, "https", "ops", False),
+    ("adguard", "AdGuard Home", "Interner DNS-Server mit Werbefilter – im Router als DNS eintragen",
+     "dns", 3000, "http", "ops", False),
 ]
+SERVICE_DEFAULT = {sv[0]: sv[7] for sv in SERVICES}
 
 DNS_PROVIDERS = {
     "cloudflare": ("Cloudflare", ["CF_API_TOKEN"]),
@@ -68,8 +79,12 @@ DISK_GB = {"immich": 15, "paperless": 4, "caddy-build": 2}
 MANAGED_KEYS = {
     "stack_host_ip", "stack_domain", "stack_dns_provider", "stack_dns_credentials",
     "stack_acme_email", "stack_backup_enabled", "stack_backup_repository",
-    "stack_backup_password",
-} | {f"stack_enable_{s[0]}" for s in SERVICES}
+    "stack_backup_password", "stack_backup_healthcheck_url", "stack_vpn_host",
+    "stack_smtp_host", "stack_smtp_port", "stack_smtp_security", "stack_smtp_username",
+    "stack_smtp_password", "stack_smtp_from", "stack_notify_email",
+} | {f"stack_enable_{sv[0]}" for sv in SERVICES}
+
+RE_HOST = re.compile(r"^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 
 RE_DOMAIN = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 RE_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -172,7 +187,16 @@ def current_settings():
     creds = hv.get("stack_dns_credentials") or {}
     return {
         "host_ip": hv.get("stack_host_ip") or detect_ip(),
-        "services": {s[0]: bool(hv.get(f"stack_enable_{s[0]}", True)) for s in SERVICES},
+        "services": {sv[0]: bool(hv.get(f"stack_enable_{sv[0]}", sv[7])) for sv in SERVICES},
+        "vpn_host": hv.get("stack_vpn_host", ""),
+        "smtp_host": hv.get("stack_smtp_host", ""),
+        "smtp_port": hv.get("stack_smtp_port", 587),
+        "smtp_security": hv.get("stack_smtp_security", "starttls"),
+        "smtp_username": hv.get("stack_smtp_username", ""),
+        "smtp_password_saved": bool(hv.get("stack_smtp_password")),
+        "smtp_from": hv.get("stack_smtp_from", ""),
+        "notify_email": hv.get("stack_notify_email", ""),
+        "backup_healthcheck_url": hv.get("stack_backup_healthcheck_url", ""),
         "domain": hv.get("stack_domain", ""),
         "dns_provider": hv.get("stack_dns_provider", "cloudflare") if hv.get("stack_domain") else "cloudflare",
         "dns_credentials_saved": sorted(k for k, v in creds.items() if v),
@@ -198,9 +222,43 @@ def validate(data):
         errors["host_ip"] = "Bitte eine gültige IPv4-Adresse eingeben."
 
     services = data.get("services") or {}
-    s["services"] = {name: bool(services.get(name, False)) for name, *_ in SERVICES}
-    if not any(s["services"].values()):
+    s["services"] = {sv[0]: bool(services.get(sv[0], False)) for sv in SERVICES}
+    if not any(s["services"][sv[0]] for sv in SERVICES if sv[6] == "apps"):
         errors["services"] = "Mindestens einen Dienst auswählen."
+
+    # VPN
+    s["vpn_host"] = str(data.get("vpn_host", "")).strip()
+    if s["services"].get("wg_easy"):
+        if not s["vpn_host"]:
+            errors["vpn_host"] = "Öffentliche Adresse wird für das VPN benötigt."
+        elif not RE_HOST.match(s["vpn_host"]):
+            errors["vpn_host"] = "Ungültige Adresse (Beispiel: firma.dyndns.org oder 203.0.113.10)."
+
+    # E-Mail-Versand (optional)
+    s["smtp_host"] = str(data.get("smtp_host", "")).strip()
+    if s["smtp_host"]:
+        if not RE_HOST.match(s["smtp_host"]):
+            errors["smtp_host"] = "Ungültiger Servername."
+        try:
+            s["smtp_port"] = int(data.get("smtp_port") or 587)
+            if not 0 < s["smtp_port"] < 65536:
+                raise ValueError
+        except (TypeError, ValueError):
+            errors["smtp_port"] = "Ungültiger Port."
+            s["smtp_port"] = 587
+        s["smtp_security"] = data.get("smtp_security", "starttls")
+        if s["smtp_security"] not in ("starttls", "force_tls", "off"):
+            errors["smtp_security"] = "Bitte auswählen."
+        s["smtp_username"] = str(data.get("smtp_username", "")).strip()
+        s["smtp_password"] = str(data.get("smtp_password", "")) or str(saved.get("stack_smtp_password", ""))
+        if "'" in s["smtp_password"]:
+            errors["smtp_password"] = "Darf kein ' enthalten."
+        s["smtp_from"] = str(data.get("smtp_from", "")).strip()
+        if not RE_EMAIL.match(s["smtp_from"]):
+            errors["smtp_from"] = "Absender-Adresse wird benötigt."
+        s["notify_email"] = str(data.get("notify_email", "")).strip()
+        if s["notify_email"] and not RE_EMAIL.match(s["notify_email"]):
+            errors["notify_email"] = "Ungültige E-Mail-Adresse."
 
     domain = str(data.get("domain", "")).strip().lower().rstrip(".")
     s["domain"] = domain
@@ -234,6 +292,10 @@ def validate(data):
         if not repo:
             errors["backup_repository"] = "Bitte ein Backup-Ziel angeben."
         s["backup_repository"] = repo
+        hc = str(data.get("backup_healthcheck_url", "")).strip()
+        if hc and not re.match(r"^https?://\S+$", hc):
+            errors["backup_healthcheck_url"] = "Muss mit http:// oder https:// beginnen."
+        s["backup_healthcheck_url"] = hc
         if saved.get("stack_backup_password"):
             # Ein vorhandenes Repository ist mit diesem Passwort verschlüsselt – nie ändern.
             # Wurde es in dieser Sitzung erzeugt (z.B. erster Versuch fehlgeschlagen),
@@ -275,8 +337,15 @@ def save_inventory(s):
     hv.setdefault("ansible_python_interpreter", "/usr/bin/python3")
     hv["stack_host_ip"] = s["host_ip"]
     for name, enabled in s["services"].items():
-        if not enabled:
-            hv[f"stack_enable_{name}"] = False
+        if enabled != SERVICE_DEFAULT[name]:
+            hv[f"stack_enable_{name}"] = enabled
+    if s["services"].get("wg_easy"):
+        hv["stack_vpn_host"] = s["vpn_host"]
+    if s.get("smtp_host"):
+        for key in ("smtp_host", "smtp_port", "smtp_security", "smtp_username", "smtp_password",
+                    "smtp_from", "notify_email"):
+            if s.get(key) not in (None, ""):
+                hv[f"stack_{key}"] = s[key]
     if s["domain"]:
         hv["stack_domain"] = s["domain"]
         hv["stack_dns_provider"] = s["dns_provider"]
@@ -288,6 +357,8 @@ def save_inventory(s):
     if s["backup_enabled"]:
         hv["stack_backup_repository"] = s["backup_repository"]
         hv["stack_backup_password"] = s["backup_password"]
+        if s.get("backup_healthcheck_url"):
+            hv["stack_backup_healthcheck_url"] = s["backup_healthcheck_url"]
     hosts["localhost"] = hv
 
     os.makedirs(os.path.dirname(ARGS.inventory), exist_ok=True)
@@ -348,18 +419,22 @@ def result_info():
     s = Run.settings or {}
     sec = read_secrets()
     urls = []
-    for name, title, _desc, sub, port, scheme in SERVICES:
-        if not s.get("services", {}).get(name):
+    for name, title, _desc, sub, port, scheme, _group, _default in SERVICES:
+        if not s.get("services", {}).get(name) or sub is None:
             continue
         url = f"https://{sub}.{s['domain']}" if s.get("domain") else f"{scheme}://{s['host_ip']}:{port}"
-        urls.append({"title": title, "url": url})
+        urls.append({"name": name, "title": title, "url": url})
     creds = []
     if s.get("services", {}).get("portainer"):
-        creds.append({"label": "Portainer (Benutzer admin)", "value": sec.get("PORTAINER_PASSWORD", "")})
+        creds.append({"service": "portainer", "label": "Portainer (Benutzer admin)", "value": sec.get("PORTAINER_PASSWORD", "")})
     if s.get("services", {}).get("paperless"):
-        creds.append({"label": "Paperless (Benutzer admin)", "value": sec.get("PAPERLESS_ADMIN_PASSWORD", "")})
+        creds.append({"service": "paperless", "label": "Paperless (Benutzer admin)", "value": sec.get("PAPERLESS_ADMIN_PASSWORD", "")})
     if s.get("services", {}).get("vaultwarden"):
-        creds.append({"label": "Vaultwarden Admin-Token (/admin)", "value": sec.get("VAULTWARDEN_ADMIN_TOKEN", "")})
+        creds.append({"service": "vaultwarden", "label": "Vaultwarden Admin-Token (/admin)", "value": sec.get("VAULTWARDEN_ADMIN_TOKEN", "")})
+    if s.get("services", {}).get("wg_easy"):
+        creds.append({"service": "wg_easy", "label": "VPN-Oberfläche (Benutzer admin)", "value": sec.get("WG_EASY_PASSWORD", "")})
+    if s.get("services", {}).get("adguard"):
+        creds.append({"service": "adguard", "label": "AdGuard Home (Benutzer admin)", "value": sec.get("ADGUARD_PASSWORD", "")})
     hints = []
     if s.get("domain") and s.get("dns_provider") != "internal":
         hints.append(f"DNS-Eintrag nötig: *.{s['domain']} → {s['host_ip']}")
@@ -368,6 +443,17 @@ def result_info():
                      f"{STACK_DIR}/caddy/data/caddy/pki/authorities/local/root.crt")
     if s.get("services", {}).get("immich"):
         hints.append("Immich: Admin-Konto beim ersten Aufruf anlegen.")
+    if s.get("services", {}).get("uptime_kuma"):
+        hints.append("Uptime Kuma: Admin-Konto beim ersten Aufruf anlegen, dann Monitore für die Dienste "
+                     "anlegen. Für das Backup einen Push-Monitor anlegen und dessen URL im Installer "
+                     "unter Backup → Überwachung eintragen.")
+    if s.get("services", {}).get("wg_easy"):
+        hints.append(f"VPN: Am Router UDP-Port 51820 auf {s.get('host_ip')} weiterleiten. Geräte in der "
+                     "VPN-Oberfläche anlegen und per QR-Code in der WireGuard-App einrichten.")
+    if s.get("services", {}).get("adguard"):
+        hints.append(f"DNS: Im Router (DHCP-Einstellungen) {s.get('host_ip')} als DNS-Server eintragen.")
+    if s.get("services", {}).get("diun") and not (s.get("smtp_host") and s.get("notify_email")):
+        hints.append("Diun: Ohne E-Mail-Einstellungen stehen neue Versionen nur im Log (docker logs diun).")
     return {
         "urls": urls,
         "credentials": creds,
@@ -470,8 +556,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             groups = missing_disk_groups()
             return self.send(200, {
                 "settings": settings,
-                "services": [{"name": n, "title": t, "desc": d, "sub": sub, "port": p, "scheme": sc}
-                             for n, t, d, sub, p, sc in SERVICES],
+                "services": [{"name": n, "title": t, "desc": d, "sub": sub, "port": p, "scheme": sc,
+                              "group": g} for n, t, d, sub, p, sc, g, _ in SERVICES],
                 "providers": [{"id": k, "title": v[0], "keys": v[1]} for k, v in DNS_PROVIDERS.items()],
                 "disk": {"free_gb": free_gb(), "reserve_gb": DISK_RESERVE_GB, "missing": groups},
                 "first_install": not os.path.isfile(os.path.join(STACK_DIR, ".secrets")),

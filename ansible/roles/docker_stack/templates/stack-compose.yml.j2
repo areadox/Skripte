@@ -1,6 +1,20 @@
 # {{ ansible_managed }}
 # Passwörter stehen in .env (gleiches Verzeichnis), nicht hier.
 {% set domain_mode = _stack_domain_mode | bool %}
+{% set smtp = _stack_smtp_enabled | bool %}
+{# Diun: Dienst auf neue Versionen überwachen (Standard: neuere SemVer-Tags) #}
+{% macro diun(mode='', include='') -%}
+{% if stack_enable_diun | bool %}
+    labels:
+      diun.enable: "true"
+{% if mode %}
+      diun.watch_mode: "{{ mode }}"
+{% endif %}
+{% if include %}
+      diun.include_tags: '{{ include }}'
+{% endif %}
+{% endif %}
+{%- endmacro %}
 name: docker_services
 
 services:
@@ -17,7 +31,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - {{ stack_dir }}/portainer/data:/data
       - {{ stack_dir }}/portainer/admin_password:/run/portainer_admin_password:ro
-{% if not domain_mode %}
+{{ diun() }}{% if not domain_mode %}
     ports:
       - "{{ stack_port_portainer }}:9443"
 {% endif %}
@@ -54,7 +68,16 @@ services:
       PAPERLESS_ADMIN_PASSWORD: ${PAPERLESS_ADMIN_PASSWORD}
       PAPERLESS_TIME_ZONE: {{ stack_timezone }}
       PAPERLESS_OCR_LANGUAGE: {{ stack_paperless_ocr_language }}
-{% if not domain_mode %}
+{% if smtp %}
+      PAPERLESS_EMAIL_HOST: {{ stack_smtp_host }}
+      PAPERLESS_EMAIL_PORT: "{{ stack_smtp_port }}"
+      PAPERLESS_EMAIL_HOST_USER: "{{ stack_smtp_username }}"
+      PAPERLESS_EMAIL_HOST_PASSWORD: ${SMTP_PASSWORD}
+      PAPERLESS_EMAIL_FROM: "{{ stack_smtp_from }}"
+      PAPERLESS_EMAIL_USE_TLS: "{{ (stack_smtp_security == 'starttls') | lower }}"
+      PAPERLESS_EMAIL_USE_SSL: "{{ (stack_smtp_security == 'force_tls') | lower }}"
+{% endif %}
+{{ diun() }}{% if not domain_mode %}
     ports:
       - "{{ stack_port_paperless }}:8000"
 {% endif %}
@@ -69,7 +92,7 @@ services:
       POSTGRES_DB: paperless
       POSTGRES_USER: paperless
       POSTGRES_PASSWORD: ${PAPERLESS_DB_PASSWORD}
-    healthcheck:
+{{ diun('tag') }}    healthcheck:
       test: ["CMD-SHELL", "pg_isready -U paperless -d paperless"]
       interval: 10s
       timeout: 5s
@@ -82,7 +105,7 @@ services:
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
     volumes:
       - {{ stack_dir }}/paperless/redis:/data
-
+{{ diun() }}
 {% endif %}
 {% if stack_enable_vaultwarden | bool %}
   vaultwarden:
@@ -100,7 +123,15 @@ services:
       SIGNUPS_ALLOWED: "false"
       INVITATIONS_ALLOWED: "true"
       ADMIN_TOKEN: ${VAULTWARDEN_ADMIN_TOKEN}
-    # kein eigener Port – Zugriff nur über Caddy (HTTPS)
+{% if smtp %}
+      SMTP_HOST: {{ stack_smtp_host }}
+      SMTP_PORT: "{{ stack_smtp_port }}"
+      SMTP_SECURITY: {{ stack_smtp_security }}
+      SMTP_USERNAME: "{{ stack_smtp_username }}"
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      SMTP_FROM: "{{ stack_smtp_from }}"
+{% endif %}
+{{ diun() }}    # kein eigener Port – Zugriff nur über Caddy (HTTPS)
 
 {% endif %}
 {% if stack_enable_heimdall | bool %}
@@ -114,11 +145,105 @@ services:
       TZ: {{ stack_timezone }}
     volumes:
       - {{ stack_dir }}/heimdall/config:/config
-{% if not domain_mode %}
+{{ diun('semver+prereleases', '^v\d+\.\d+\.\d+-ls\d+$') }}{% if not domain_mode %}
     ports:
       - "{{ stack_port_heimdall }}:80"
 {% endif %}
 
+{% endif %}
+{% if stack_enable_uptime_kuma | bool %}
+  uptime-kuma:
+    image: louislam/uptime-kuma:{{ stack_version_uptime_kuma }}
+    container_name: uptime-kuma
+    restart: unless-stopped
+    volumes:
+      - {{ stack_dir }}/uptime-kuma:/app/data
+{{ diun() }}{% if not domain_mode %}
+    ports:
+      - "{{ stack_port_uptime_kuma }}:3001"
+{% endif %}
+
+{% endif %}
+{% if stack_enable_diun | bool %}
+  diun:
+    image: crazymax/diun:{{ stack_version_diun }}
+    container_name: diun
+    restart: unless-stopped
+    command: serve
+    volumes:
+      - {{ stack_dir }}/diun:/data
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      TZ: {{ stack_timezone }}
+      LOG_LEVEL: info
+      DIUN_WATCH_SCHEDULE: "{{ stack_diun_schedule }}"
+      DIUN_WATCH_JITTER: 30s
+      DIUN_WATCH_FIRSTCHECKNOTIF: "false"
+      DIUN_PROVIDERS_DOCKER: "true"
+      DIUN_PROVIDERS_DOCKER_WATCHBYDEFAULT: "false"
+      DIUN_DEFAULTS_WATCHMODE: semver
+{% if smtp and stack_notify_email | length > 0 %}
+      DIUN_NOTIF_MAIL_HOST: {{ stack_smtp_host }}
+      DIUN_NOTIF_MAIL_PORT: "{{ stack_smtp_port }}"
+      DIUN_NOTIF_MAIL_SSL: "{{ (stack_smtp_security == 'force_tls') | lower }}"
+      DIUN_NOTIF_MAIL_USERNAME: "{{ stack_smtp_username }}"
+      DIUN_NOTIF_MAIL_PASSWORD: ${SMTP_PASSWORD}
+      DIUN_NOTIF_MAIL_FROM: "{{ stack_smtp_from }}"
+      DIUN_NOTIF_MAIL_TO: "{{ stack_notify_email }}"
+{% endif %}
+{% for key, value in stack_diun_extra_env.items() %}
+      {{ key }}: "{{ value }}"
+{% endfor %}
+{{ diun() }}
+{% endif %}
+{% if stack_enable_wg_easy | bool %}
+  wg-easy:
+    image: ghcr.io/wg-easy/wg-easy:{{ stack_version_wg_easy }}
+    container_name: wg-easy
+    restart: unless-stopped
+    environment:
+      # INIT_* gilt nur beim allerersten Start, danach in der Web-Oberfläche ändern
+      INIT_ENABLED: "true"
+      INIT_USERNAME: admin
+      INIT_PASSWORD: ${WG_EASY_PASSWORD}
+      INIT_HOST: "{{ stack_vpn_host }}"
+      INIT_PORT: "{{ stack_vpn_port }}"
+      INIT_DNS: "{{ _stack_vpn_dns }}"
+      INIT_ALLOWED_IPS: "{{ stack_vpn_allowed_ips }}"
+      DISABLE_IPV6: "true"
+      PORT: "51821"
+    volumes:
+      - {{ stack_dir }}/wg-easy:/etc/wireguard
+      - /lib/modules:/lib/modules:ro
+    ports:
+      - "{{ stack_vpn_port }}:{{ stack_vpn_port }}/udp"
+      # Web-Oberfläche nur über Caddy (HTTPS)
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    sysctls:
+      net.ipv4.ip_forward: "1"
+      net.ipv4.conf.all.src_valid_mark: "1"
+{{ diun() }}
+{% endif %}
+{% if stack_enable_adguard | bool %}
+  adguard:
+    image: adguard/adguardhome:{{ stack_version_adguard }}
+    container_name: adguard
+    restart: unless-stopped
+    volumes:
+      - {{ stack_dir }}/adguard/work:/opt/adguardhome/work
+      - {{ stack_dir }}/adguard/conf:/opt/adguardhome/conf
+    ports:
+      - "{{ stack_host_ip }}:53:53/udp"
+      - "{{ stack_host_ip }}:53:53/tcp"
+      # nur lokal für die Einrichtung durch Ansible
+      - "127.0.0.1:3003:3000"
+      - "127.0.0.1:3004:80"
+{% if not domain_mode %}
+      - "{{ stack_port_adguard }}:80"
+{% endif %}
+{{ diun() }}
 {% endif %}
 {% if _stack_caddy_enabled | bool %}
   caddy:
@@ -138,12 +263,19 @@ services:
       - {{ stack_dir }}/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - {{ stack_dir }}/caddy/data:/data
       - {{ stack_dir }}/caddy/config:/config
+{% if not (_stack_acme | bool) %}
+{{ diun() }}{% endif %}
     ports:
 {% if domain_mode %}
       - "80:80"
       - "443:443"
 {% else %}
+{% if stack_enable_vaultwarden | bool %}
       - "{{ stack_port_vaultwarden }}:{{ stack_port_vaultwarden }}"
+{% endif %}
+{% if stack_enable_wg_easy | bool %}
+      - "{{ stack_port_wg_easy }}:{{ stack_port_wg_easy }}"
+{% endif %}
 {% endif %}
 {% if domain_mode and stack_enable_immich | bool %}
     networks:

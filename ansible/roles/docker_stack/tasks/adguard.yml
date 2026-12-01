@@ -1,0 +1,75 @@
+---
+# AdGuard Home ohne Klick-Assistent einrichten: Admin-Konto über die
+# Installations-API anlegen und – bei Domain – *.<domain> intern auf den
+# Server zeigen lassen.
+
+- name: Ist AdGuard Home schon eingerichtet?
+  ansible.builtin.stat:
+    path: "{{ stack_dir }}/adguard/conf/AdGuardHome.yaml"
+  register: _stack_adguard_conf
+
+- name: Ersteinrichtung
+  when: not _stack_adguard_conf.stat.exists
+  block:
+    - name: Auf den Einrichtungs-Assistenten warten
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3003/control/install/get_addresses
+      register: _stack_adguard_wait
+      until: _stack_adguard_wait.status == 200
+      retries: 20
+      delay: 3
+
+    - name: Admin-Konto und Ports festlegen
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3003/control/install/configure
+        method: POST
+        body_format: json
+        body:
+          web: { ip: "0.0.0.0", port: 80 }
+          dns: { ip: "0.0.0.0", port: 53 }
+          username: admin
+          password: "{{ stack_secrets.ADGUARD_PASSWORD }}"
+        status_code: [200]
+      no_log: true
+
+- name: Auf die AdGuard-Oberfläche warten
+  ansible.builtin.uri:
+    url: http://127.0.0.1:3004/control/status
+    user: admin
+    password: "{{ stack_secrets.ADGUARD_PASSWORD }}"
+    force_basic_auth: true
+  register: _stack_adguard_status
+  until: _stack_adguard_status.status == 200
+  retries: 20
+  delay: 3
+  no_log: true
+
+- name: Interne DNS-Einträge für die Domain
+  when: _stack_domain_mode | bool
+  block:
+    - name: Vorhandene DNS-Umschreibungen lesen
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3004/control/rewrite/list
+        user: admin
+        password: "{{ stack_secrets.ADGUARD_PASSWORD }}"
+        force_basic_auth: true
+        return_content: true
+      register: _stack_adguard_rewrites
+      no_log: true
+
+    - name: Domain intern auf den Server zeigen lassen
+      ansible.builtin.uri:
+        url: http://127.0.0.1:3004/control/rewrite/add
+        method: POST
+        user: admin
+        password: "{{ stack_secrets.ADGUARD_PASSWORD }}"
+        force_basic_auth: true
+        body_format: json
+        body: { domain: "{{ item }}", answer: "{{ stack_host_ip }}", enabled: true }
+        status_code: [200]
+      loop: ["*.{{ stack_domain }}", "{{ stack_domain }}"]
+      when: >-
+        (_stack_adguard_rewrites.json | default([]) | selectattr('domain', 'equalto', item)
+         | selectattr('answer', 'equalto', stack_host_ip) | list | length) == 0
+      changed_when: true
+      no_log: true

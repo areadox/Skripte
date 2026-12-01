@@ -99,6 +99,24 @@ run_setup() {
         done
     fi
 
+    # --- Betrieb & Sicherheit ---
+    local vpn_host=""
+    echo
+    echo "Betrieb & Sicherheit:"
+    ask_yn "  Uptime Kuma (Überwachung, meldet Ausfälle)?" j || enable_lines+="          stack_enable_uptime_kuma: false"$'\n'
+    ask_yn "  Diun (meldet neue Versionen per E-Mail)?" j || enable_lines+="          stack_enable_diun: false"$'\n'
+    ask_yn "  Automatische Sicherheitsupdates des Betriebssystems?" j || enable_lines+="          stack_enable_auto_updates: false"$'\n'
+    if ask_yn "  VPN (WireGuard) für Zugriff von unterwegs? Braucht Portfreigabe am Router." n; then
+        enable_lines+="          stack_enable_wg_easy: true"$'\n'
+        while [[ -z "$vpn_host" ]]; do
+            ask vpn_host "    Öffentliche Adresse des Servers (DynDNS-Name oder feste IP)" ""
+        done
+        enable_lines+="          stack_vpn_host: $(yq "$vpn_host")"$'\n'
+    fi
+    if ask_yn "  AdGuard Home (interner DNS-Server mit Werbefilter)?" n; then
+        enable_lines+="          stack_enable_adguard: true"$'\n'
+    fi
+
     # --- Domain / HTTPS ---
     local domain="" provider="internal" email="" cred_lines="" key value
     echo
@@ -133,6 +151,32 @@ run_setup() {
         fi
         echo
         log_warning "Denk an den DNS-Eintrag:  *.$domain  ->  $host_ip"
+    fi
+
+    # --- E-Mail-Versand ---
+    local smtp_lines="" smtp_host smtp_port smtp_sec smtp_user smtp_pw="" smtp_from notify sec_choice
+    echo
+    if ask_yn "E-Mail-Versand einrichten (Update-Meldungen, Einladungen in Vaultwarden)?" n; then
+        ask smtp_host "  SMTP-Server" ""
+        echo "  Verschlüsselung: 1) STARTTLS (Port 587)   2) SSL/TLS (Port 465)   3) keine"
+        ask sec_choice "  Auswahl" "1"
+        case "$sec_choice" in
+            2) smtp_sec=force_tls; smtp_port=465 ;;
+            3) smtp_sec=off; smtp_port=25 ;;
+            *) smtp_sec=starttls; smtp_port=587 ;;
+        esac
+        ask smtp_port "  Port" "$smtp_port"
+        ask smtp_user "  Benutzername" ""
+        [[ -n "$smtp_user" ]] && ask_secret smtp_pw "  Passwort"
+        ask smtp_from "  Absender-Adresse (z.B. server@firma.de)" "$smtp_user"
+        ask notify "  Empfänger für Meldungen (z.B. it@firma.de)" ""
+        smtp_lines+="          stack_smtp_host: $(yq "$smtp_host")"$'\n'
+        smtp_lines+="          stack_smtp_port: $smtp_port"$'\n'
+        smtp_lines+="          stack_smtp_security: $smtp_sec"$'\n'
+        [[ -n "$smtp_user" ]] && smtp_lines+="          stack_smtp_username: $(yq "$smtp_user")"$'\n'
+        [[ -n "$smtp_pw" ]] && smtp_lines+="          stack_smtp_password: $(yq "$smtp_pw")"$'\n'
+        smtp_lines+="          stack_smtp_from: $(yq "$smtp_from")"$'\n'
+        [[ -n "$notify" ]] && smtp_lines+="          stack_notify_email: $(yq "$notify")"$'\n'
     fi
 
     # --- Backup ---
@@ -180,6 +224,7 @@ run_setup() {
         echo "          stack_host_ip: $(yq "$host_ip")"
         [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]] && echo "          stack_docker_users: [$(yq "$SUDO_USER")]"
         printf '%s' "$enable_lines"
+        printf '%s' "$smtp_lines"
         if [[ -n "$domain" ]]; then
             echo "          stack_domain: $(yq "$domain")"
             echo "          stack_dns_provider: $provider"

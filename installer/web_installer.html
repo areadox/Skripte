@@ -79,13 +79,17 @@
     #sheet .conf { border: 1.8pt solid #000; padding: 1.8mm 3mm; font-weight: 700; margin: 2mm 0; }
     #sheet table { width: 100%; border-collapse: collapse; }
     #sheet td { border: 0.75pt solid #999; padding: 1mm 2.2mm; color: #000; vertical-align: top; }
-    #sheet td:first-child { width: 36%; color: #000; }
+    #sheet td:first-child { width: 30%; color: #000; }
+    #sheet table.svc td:first-child { width: 16%; }
+    #sheet table.svc td:nth-child(2) { width: 36%; white-space: nowrap; }
+    #sheet table.svc td:nth-child(2) .mono { font-size: 9pt; word-break: normal; }
+    #sheet .fill { border-bottom: .75pt solid #666; height: 5mm; margin-top: 1mm; }
     #sheet .mono { font-family: "DejaVu Sans Mono", Consolas, "Courier New", monospace; font-size: 9.5pt;
                    letter-spacing: .3pt; word-break: break-all; background: none; padding: 0; }
-    #sheet .pw { font-weight: 700; font-size: 11pt; }
+    #sheet .pw { font-weight: 700; font-size: 10pt; letter-spacing: 0; }
     #sheet ol, #sheet ul { margin: 1mm 0; padding-left: 6mm; }
     #sheet li { margin: .4mm 0; }
-    #sheet .sign td { height: 7.5mm; }
+    #sheet .sign td { height: 11mm; width: 33.3% !important; font-size: 8.5pt; color: #333 !important; }
     #sheet .small { font-size: 8.5pt; color: #333; margin: 1mm 0 0; }
     #sheet section { break-inside: avoid; }
     a { color: #000; text-decoration: none; }
@@ -116,7 +120,19 @@
     </section>
 
     <section class="card">
-      <h2>3. Internes HTTPS mit Domain <span class="hint">(optional)</span></h2>
+      <h2>3. Betrieb &amp; Sicherheit</h2>
+      <div id="services_ops"></div>
+      <div id="vpn_options" class="hidden">
+        <label class="field" for="vpn_host">Öffentliche Adresse des Servers (für das VPN)</label>
+        <input type="text" id="vpn_host" placeholder="z.B. firma.dyndns.org oder feste IP">
+        <p class="hint">Unter dieser Adresse verbinden sich die Geräte von außen. Am Router UDP-Port
+          <code>51820</code> auf diesen Server weiterleiten.</p>
+        <div class="error" data-err="vpn_host"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>4. Internes HTTPS mit Domain <span class="hint">(optional)</span></h2>
       <label class="field" for="domain">Domain</label>
       <input type="text" id="domain" placeholder="z.B. intern.firma.de – leer lassen für Zugriff über IP und Ports">
       <div class="error" data-err="domain"></div>
@@ -138,7 +154,7 @@
     </section>
 
     <section class="card">
-      <h2>4. Backup</h2>
+      <h2>5. Backup</h2>
       <label class="check"><input type="checkbox" id="backup_enabled">
         <span>Tägliches Backup mit restic einrichten<small>Datenbanken und alle Daten, verschlüsselt, 7 Tage / 4 Wochen / 12 Monate</small></span></label>
       <div id="backup_options">
@@ -160,11 +176,55 @@
             <div class="error" data-err="backup_password"></div>
           </div>
         </div>
+
+        <label class="field" for="backup_healthcheck_url">Überwachung <span class="hint">(optional)</span></label>
+        <input type="text" id="backup_healthcheck_url" placeholder="Push-URL aus Uptime Kuma oder healthchecks.io">
+        <p class="hint">Meldet, wenn ein Backup fehlschlägt oder ausbleibt. Bei Uptime Kuma: nach der
+          Installation einen Monitor vom Typ „Push“ anlegen, URL hier eintragen, Installer erneut ausführen.</p>
+        <div class="error" data-err="backup_healthcheck_url"></div>
       </div>
     </section>
 
     <section class="card">
-      <h2>5. Speicherplatz</h2>
+      <h2>6. E-Mail-Versand <span class="hint">(optional)</span></h2>
+      <p class="hint" style="margin-top:0">Für Update-Meldungen (Diun), Einladungen in Vaultwarden und
+        „Passwort vergessen“ in Paperless. Leer lassen = keine E-Mails.</p>
+      <label class="field" for="smtp_host">SMTP-Server</label>
+      <input type="text" id="smtp_host" placeholder="z.B. smtp.firma.de">
+      <div class="error" data-err="smtp_host"></div>
+      <div id="smtp_options" class="hidden">
+        <div style="display:flex;gap:12px;flex-wrap:wrap">
+          <div style="flex:1 1 120px">
+            <label class="field" for="smtp_port">Port</label>
+            <input type="text" id="smtp_port" inputmode="numeric">
+            <div class="error" data-err="smtp_port"></div>
+          </div>
+          <div style="flex:2 1 220px">
+            <label class="field" for="smtp_security">Verschlüsselung</label>
+            <select id="smtp_security">
+              <option value="starttls">STARTTLS (meist Port 587)</option>
+              <option value="force_tls">SSL/TLS (meist Port 465)</option>
+              <option value="off">keine (nicht empfohlen)</option>
+            </select>
+            <div class="error" data-err="smtp_security"></div>
+          </div>
+        </div>
+        <label class="field" for="smtp_username">Benutzername</label>
+        <input type="text" id="smtp_username" autocomplete="off">
+        <label class="field" for="smtp_password">Passwort</label>
+        <input type="password" id="smtp_password" autocomplete="new-password">
+        <div class="error" data-err="smtp_password"></div>
+        <label class="field" for="smtp_from">Absender-Adresse</label>
+        <input type="email" id="smtp_from" placeholder="z.B. server@firma.de">
+        <div class="error" data-err="smtp_from"></div>
+        <label class="field" for="notify_email">Empfänger für Meldungen (z.B. neue Versionen)</label>
+        <input type="email" id="notify_email" placeholder="z.B. it@firma.de">
+        <div class="error" data-err="notify_email"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>7. Speicherplatz</h2>
       <div class="disk"><span id="disk_text"></span><span id="disk_need"></span></div>
       <div class="bar" id="disk_bar"><div></div></div>
       <div class="error" data-err="disk"></div>
@@ -266,14 +326,29 @@ function buildForm() {
   const s = INFO.settings;
   $("host_ip").value = s.host_ip || "";
 
-  const svc = $("services");
   for (const x of INFO.services) {
     const cb = el("input", {type: "checkbox", id: "svc_" + x.name});
-    cb.checked = s.services[x.name] !== false;
-    cb.addEventListener("change", updateDisk);
-    svc.appendChild(el("label", {class: "check"}, [cb, el("span", {}, [
+    cb.checked = !!s.services[x.name];
+    cb.addEventListener("change", () => { updateDisk(); updateOps(); });
+    $(x.group === "ops" ? "services_ops" : "services").appendChild(el("label", {class: "check"}, [cb, el("span", {}, [
       document.createTextNode(x.title), el("small", {text: x.desc})])]));
+    if (x.name === "wg_easy") $("services_ops").appendChild($("vpn_options"));
   }
+  $("vpn_host").value = s.vpn_host || "";
+
+  $("smtp_host").value = s.smtp_host || "";
+  $("smtp_host").addEventListener("input", updateSmtp);
+  $("smtp_port").value = s.smtp_port || 587;
+  $("smtp_security").value = s.smtp_security || "starttls";
+  $("smtp_security").addEventListener("change", () => {
+    const port = $("smtp_port").value;
+    if (port === "587" || port === "465") $("smtp_port").value = $("smtp_security").value === "force_tls" ? "465" : "587";
+  });
+  $("smtp_username").value = s.smtp_username || "";
+  if (s.smtp_password_saved) $("smtp_password").placeholder = "gespeichert – leer lassen zum Behalten";
+  $("smtp_from").value = s.smtp_from || "";
+  $("notify_email").value = s.notify_email || "";
+  $("backup_healthcheck_url").value = s.backup_healthcheck_url || "";
 
   const sel = $("dns_provider");
   for (const p of INFO.providers) sel.appendChild(el("option", {value: p.id, text: p.title}));
@@ -293,7 +368,7 @@ function buildForm() {
 
   if (!INFO.first_install) $("install_btn").textContent = "Speichern und aktualisieren";
 
-  buildCreds(); updateDomain(); updateBackup(); updateDisk();
+  buildCreds(); updateDomain(); updateBackup(); updateDisk(); updateOps(); updateSmtp();
   show("loading", false); show("form", true);
 }
 
@@ -321,6 +396,14 @@ function updateDomain() {
   show("domain_options", d.length > 0);
   show("domain_hint", d.length === 0);
   $("dns_banner").textContent = "DNS-Eintrag nicht vergessen:  *." + (d || "…") + "  →  " + ($("host_ip").value || "IP");
+}
+
+function updateOps() {
+  show("vpn_options", $("svc_wg_easy").checked);
+}
+
+function updateSmtp() {
+  show("smtp_options", $("smtp_host").value.trim().length > 0);
 }
 
 function updateBackup() {
@@ -364,6 +447,15 @@ function collect() {
     backup_repository: $("backup_repository").value,
     backup_password_auto: $("backup_password_auto").checked,
     backup_password: $("backup_password").value,
+    backup_healthcheck_url: $("backup_healthcheck_url").value,
+    vpn_host: $("vpn_host").value,
+    smtp_host: $("smtp_host").value,
+    smtp_port: $("smtp_port").value,
+    smtp_security: $("smtp_security").value,
+    smtp_username: $("smtp_username").value,
+    smtp_password: $("smtp_password").value,
+    smtp_from: $("smtp_from").value,
+    notify_email: $("notify_email").value,
   };
 }
 
@@ -477,6 +569,9 @@ function scheduleText(cal) {
   return m ? "täglich " + m[1] + ":" + m[2] + " Uhr" : cal;
 }
 
+// Auf dem Ausdruck nur die dauerhaft wichtigen Hinweise
+function sheetHint(h) { return !/^(Immich|Uptime Kuma|Diun):/.test(h); }
+
 function buildSheet(res) {
   const m = res.sheet, sh = $("sheet");
   sh.innerHTML = "";
@@ -487,17 +582,32 @@ function buildSheet(res) {
   sh.appendChild(el("div", {class: "conf", text:
     "VERTRAULICH – enthält alle Passwörter. Im Tresor aufbewahren, nicht offen liegen lassen."}));
 
-  const s1 = el("section"); s1.appendChild(el("h2", {text: "Dienste"}));
-  s1.appendChild(sheetTable(res.urls.map((u) => [u.title, u.url]), true));
+  // Dienste und Zugänge in einer Tabelle
+  const s1 = el("section"); s1.appendChild(el("h2", {text: "Dienste und Zugänge"}));
+  const t1 = el("table", {class: "svc"});
+  const firstVisit = ["immich", "uptime_kuma"];
+  for (const u of res.urls) {
+    const access = el("td");
+    const c = res.credentials.find((x) => x.service === u.name);
+    if (c && u.name === "vaultwarden") {
+      access.appendChild(document.createTextNode("Admin-Token (/admin): "));
+      access.appendChild(el("span", {class: "mono pw", text: c.value || "siehe .secrets"}));
+    } else if (c) {
+      access.appendChild(document.createTextNode("admin / "));
+      access.appendChild(el("span", {class: "mono pw", text: c.value || "siehe .secrets"}));
+    } else if (firstVisit.includes(u.name)) {
+      access.appendChild(document.createTextNode("beim 1. Aufruf angelegt:"));
+      access.appendChild(el("div", {class: "fill"}));
+    } else {
+      access.textContent = "–";
+    }
+    t1.appendChild(el("tr", {}, [el("td", {text: u.title}),
+      el("td", {}, [el("span", {class: "mono", text: u.url})]), access]));
+  }
+  s1.appendChild(t1);
+  s1.appendChild(el("p", {class: "small", text:
+    "Alle Passwörter liegen auch auf dem Server: sudo cat " + res.secrets_file}));
   sh.appendChild(s1);
-
-  const s2 = el("section"); s2.appendChild(el("h2", {text: "Zugangsdaten"}));
-  const rows = res.credentials.map((c) => [c.label, c.value || "siehe " + res.secrets_file, "pw"]);
-  s2.appendChild(sheetTable(rows, true));
-  s2.appendChild(el("p", {class: "small", text:
-    "Alle Passwörter liegen auch auf dem Server: sudo cat " + res.secrets_file +
-    "  ·  Immich: Admin-Konto wird beim ersten Aufruf angelegt (hier eintragen): ______________________"}));
-  sh.appendChild(s2);
 
   const s3 = el("section"); s3.appendChild(el("h2", {text: "Backup"}));
   if (m.backup_enabled) {
@@ -520,26 +630,25 @@ function buildSheet(res) {
     for (const step of [
       "Neuen Server (Debian/Ubuntu) aufsetzen, restic installieren: apt install restic",
       "Daten zurückholen: restic -r " + m.backup_repository + " restore latest --target /",
-      "Repository erneut auschecken und sudo ./Docker_stack.sh --web ausführen (gleiche Einstellungen; die wiederhergestellte .secrets sorgt für passende Passwörter)",
+      "Repository auschecken, sudo ./Docker_stack.sh --web mit denselben Einstellungen ausführen",
       "Datenbanken aus " + m.stack_dir + "/backup-dumps einspielen – genaue Befehle: README.md, Abschnitt „Wiederherstellen“",
     ]) ol.appendChild(el("li", {text: step}));
     s4.appendChild(ol);
     sh.appendChild(s4);
   }
 
-  if (res.hints.some((h) => !h.startsWith("Immich:"))) {
+  if (res.hints.some(sheetHint)) {
     const s5 = el("section"); s5.appendChild(el("h2", {text: "Hinweise"}));
     const ul = el("ul");
-    for (const h of res.hints) if (!h.startsWith("Immich:")) ul.appendChild(el("li", {text: h}));
+    for (const h of res.hints.filter(sheetHint)) ul.appendChild(el("li", {text: h}));
     s5.appendChild(ul);
     sh.appendChild(s5);
   }
 
   const s6 = el("section"); s6.appendChild(el("h2", {text: "Verwahrung"}));
   const t = el("table", {class: "sign"});
-  for (const label of ["Aufbewahrungsort", "Zuständig (Name)", "Datum / Unterschrift"]) {
-    t.appendChild(el("tr", {}, [el("td", {text: label}), el("td")]));
-  }
+  t.appendChild(el("tr", {}, ["Aufbewahrungsort", "Zuständig (Name)", "Datum / Unterschrift"]
+    .map((label) => el("td", {text: label}))));
   s6.appendChild(t);
   sh.appendChild(s6);
 }

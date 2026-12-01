@@ -11,17 +11,26 @@ reverse_proxy {{ s.upstream }}
 {%- endif %}
 {%- endmacro %}
 {% if not (_stack_domain_mode | bool) %}
-# Ohne Domain: nur Vaultwarden per HTTPS (selbstsigniert, eigene Caddy-CA)
+# Ohne Domain: Vaultwarden und VPN-Oberfläche per HTTPS (selbstsigniert, eigene Caddy-CA)
 {
 	auto_https disable_redirects
 	default_sni {{ stack_host_ip }}
 	skip_install_trust
 }
+{% if stack_enable_vaultwarden | bool %}
 
 https://{{ stack_host_ip }}:{{ stack_port_vaultwarden }} {
 	tls internal
 	reverse_proxy vaultwarden:80
 }
+{% endif %}
+{% if stack_enable_wg_easy | bool %}
+
+https://{{ stack_host_ip }}:{{ stack_port_wg_easy }} {
+	tls internal
+	reverse_proxy wg-easy:51821
+}
+{% endif %}
 {% elif _stack_acme | bool %}
 # Domain mit Let's-Encrypt-Wildcard-Zertifikat per DNS-Challenge ({{ stack_dns_provider }})
 {% if stack_acme_email | length > 0 %}

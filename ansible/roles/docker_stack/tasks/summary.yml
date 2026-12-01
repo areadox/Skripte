@@ -12,6 +12,7 @@
                                             ~ '  (manuell: sudo docker-stack-backup run)',
                                             'DEAKTIVIERT'))]
         + _stack_https_hint
+        + _stack_extra_hints
       }}
   vars:
     _stack_summary_lines: >-
@@ -22,7 +23,7 @@
         {%- else -%}
           {%- set url = s.scheme ~ '://' ~ stack_host_ip ~ ':' ~ s.port -%}
         {%- endif -%}
-        {%- set _ = out.append('  ' ~ (s.title ~ ':').ljust(14) ~ url ~ ((s.hint | length > 0) | ternary('   (' ~ s.hint ~ ')', ''))) -%}
+        {%- set _ = out.append('  ' ~ (s.title ~ ':').ljust(16) ~ url ~ ((s.hint | length > 0) | ternary('   (' ~ s.hint ~ ')', ''))) -%}
       {%- endfor -%}
       {{ out }}
     _stack_https_hint: >-
@@ -37,3 +38,23 @@
       {%- else -%}
       {{ [] }}
       {%- endif -%}
+    _stack_extra_hints: >-
+      {%- set out = [] -%}
+      {%- if stack_enable_wg_easy | bool -%}
+        {%- set _ = out.extend(['', 'VPN: Am Router UDP-Port ' ~ stack_vpn_port ~ ' auf ' ~ stack_host_ip
+            ~ ' weiterleiten. Geräte in der VPN-Oberfläche anlegen (QR-Code für die WireGuard-App).']) -%}
+      {%- endif -%}
+      {%- if stack_enable_adguard | bool -%}
+        {%- set _ = out.extend(['', 'DNS: Im Router (DHCP) ' ~ stack_host_ip
+            ~ ' als DNS-Server eintragen, damit alle Geräte AdGuard nutzen.']) -%}
+      {%- endif -%}
+      {%- if stack_enable_uptime_kuma | bool -%}
+        {%- set _ = out.extend(['', 'Uptime Kuma: Monitore für die Dienste anlegen. Für das Backup einen'
+            ~ ' Push-Monitor anlegen und dessen URL als stack_backup_healthcheck_url eintragen.']) -%}
+      {%- endif -%}
+      {%- if stack_enable_diun | bool and not (_stack_smtp_enabled | bool and stack_notify_email | length > 0)
+             and stack_diun_extra_env | length == 0 -%}
+        {%- set _ = out.extend(['', 'Diun: Kein Benachrichtigungsweg eingerichtet (E-Mail) – neue Versionen'
+            ~ ' stehen nur im Log: docker logs diun']) -%}
+      {%- endif -%}
+      {{ out }}

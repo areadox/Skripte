@@ -5,7 +5,14 @@ _stack_domain_mode: "{{ stack_domain | length > 0 }}"
 _stack_acme: "{{ (stack_domain | length > 0) and stack_dns_provider != 'internal' }}"
 
 # Caddy läuft, wenn eine Domain gesetzt ist, oder ohne Domain als HTTPS-Proxy für Vaultwarden
-_stack_caddy_enabled: "{{ (stack_domain | length > 0) or stack_enable_vaultwarden }}"
+_stack_caddy_enabled: >-
+  {{ (stack_domain | length > 0) or (stack_enable_vaultwarden | bool) or (stack_enable_wg_easy | bool) }}
+
+_stack_vpn_dns: >-
+  {{ stack_vpn_dns if stack_vpn_dns | length > 0
+     else (stack_host_ip if stack_enable_adguard | bool else '1.1.1.1') }}
+
+_stack_smtp_enabled: "{{ stack_smtp_host | length > 0 }}"
 
 # Caddy-DNS-Plugins (feste Versionen) und ihre Caddyfile-Konfiguration
 _stack_dns_providers:
@@ -91,6 +98,33 @@ _stack_services:
     port: "{{ stack_port_heimdall }}"
     scheme: http
     hint: ""
+  - name: uptime_kuma
+    title: Uptime Kuma
+    enabled: "{{ stack_enable_uptime_kuma }}"
+    subdomain: "{{ stack_subdomain_uptime_kuma }}"
+    upstream: uptime-kuma:3001
+    upstream_insecure: false
+    port: "{{ stack_port_uptime_kuma }}"
+    scheme: http
+    hint: "Admin beim ersten Aufruf anlegen"
+  - name: wg_easy
+    title: VPN (wg-easy)
+    enabled: "{{ stack_enable_wg_easy }}"
+    subdomain: "{{ stack_subdomain_wg_easy }}"
+    upstream: wg-easy:51821
+    upstream_insecure: false
+    port: "{{ stack_port_wg_easy }}"
+    scheme: https
+    hint: "Benutzer: admin"
+  - name: adguard
+    title: AdGuard Home
+    enabled: "{{ stack_enable_adguard }}"
+    subdomain: "{{ stack_subdomain_adguard }}"
+    upstream: adguard:80
+    upstream_insecure: false
+    port: "{{ stack_port_adguard }}"
+    scheme: http
+    hint: "Benutzer: admin"
 
 # Passwörter, die erzeugt und in {{ stack_dir }}/.secrets gespeichert werden
 # (gleiches Format wie das frühere Bash-Skript -> bestehende Installationen bleiben gültig)
@@ -102,6 +136,8 @@ _stack_secret_names:
   - REDIS_PASSWORD
   - VAULTWARDEN_ADMIN_TOKEN
   - IMMICH_DB_PASSWORD
+  - ADGUARD_PASSWORD
+  - WG_EASY_PASSWORD
 
 _stack_docker_arch_map:
   x86_64: amd64

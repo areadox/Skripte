@@ -39,6 +39,28 @@
       loop: "{{ _stack_dns_providers[stack_dns_provider].env if _stack_acme | bool else [] }}"
       no_log: true
 
+- name: VPN-Einstellungen prüfen
+  when: stack_enable_wg_easy | bool
+  ansible.builtin.assert:
+    that: stack_vpn_host | length > 0
+    fail_msg: >-
+      Für das VPN (wg-easy) fehlt stack_vpn_host: die öffentliche Adresse des
+      Servers (DynDNS-Name oder feste IP). Am Router UDP-Port {{ stack_vpn_port }}
+      auf {{ stack_host_ip }} weiterleiten.
+    quiet: true
+
+- name: E-Mail-Einstellungen prüfen
+  when: _stack_smtp_enabled | bool
+  ansible.builtin.assert:
+    that:
+      - stack_smtp_from | length > 0
+      - stack_smtp_security in ['starttls', 'force_tls', 'off']
+      - "\"'\" not in stack_smtp_password"
+    fail_msg: >-
+      E-Mail: stack_smtp_from muss gesetzt sein, stack_smtp_security muss
+      starttls, force_tls oder off sein, und das Passwort darf kein ' enthalten.
+    quiet: true
+
 - name: Backup-Einstellungen prüfen
   when: stack_backup_enabled | bool
   ansible.builtin.assert:

@@ -10,6 +10,16 @@ Richtet auf einem Debian- oder Ubuntu-Server per Ansible diese Dienste ein:
 | Vaultwarden | Passwortmanager | `https://<IP>:8443` | `https://vault.<domain>` |
 | Heimdall | Startseite | `http://<IP>:8081` | `https://start.<domain>` |
 
+**Betrieb und Sicherheit:**
+
+| Dienst | Zweck | ohne Domain | mit Domain | Standard |
+|---|---|---|---|---|
+| Uptime Kuma | Überwachung, meldet Ausfälle | `http://<IP>:3001` | `https://status.<domain>` | an |
+| Diun | meldet neue Versionen per E-Mail | – | – | an |
+| Automatische Sicherheitsupdates | Updates des Betriebssystems | – | – | an |
+| VPN (wg-easy) | Zugriff von unterwegs | `https://<IP>:51821` | `https://vpn.<domain>` | aus |
+| AdGuard Home | interner DNS mit Werbefilter | `http://<IP>:3000` | `https://dns.<domain>` | aus |
+
 Dazu kommen:
 
 - **Feste Versionen**: Alle Images sind auf eine Version festgelegt, nirgends steht `:latest`. Updates passieren nur, wenn du die Version änderst.
@@ -17,7 +27,7 @@ Dazu kommen:
 - **Internes HTTPS** mit echtem Let's-Encrypt-Zertifikat, wenn die Firma eine Domain hat. Es läuft über die DNS-Challenge, dafür muss kein Port aus dem Internet erreichbar sein.
 - **Passwörter** werden automatisch erzeugt und in `/opt/docker_services/.secrets` gespeichert. Bei späteren Läufen werden sie wiederverwendet.
 
-Einzelne Dienste lassen sich abschalten, z. B. mit `stack_enable_immich: false`.
+Einzelne Dienste lassen sich ab- oder anschalten, z. B. mit `stack_enable_immich: false` oder `stack_enable_wg_easy: true`.
 
 ---
 
@@ -27,6 +37,7 @@ Einzelne Dienste lassen sich abschalten, z. B. mit `stack_enable_immich: false`.
 |---|---|---|
 | **CPU** | 2 Kerne (empfohlen 4) | 4 Kerne (empfohlen 4 oder mehr) |
 | **RAM** | 4 GB (empfohlen 8 GB) | 8 GB (empfohlen 12–16 GB) |
+| **RAM für Betrieb und Sicherheit** | zusätzlich ca. 0,3 GB | zusätzlich ca. 0,3 GB |
 | **Speicher für System und Images** | 25 GB | 45 GB |
 | **Speicher für Daten** | zusätzlich: Dokumente | zusätzlich: Dokumente, Fotos und Videos |
 
@@ -202,6 +213,42 @@ Für Immich gibt es eine ausführliche Anleitung unter https://docs.immich.app/a
 3. Das Playbook erneut ausführen. Vorher am besten ein Backup machen mit `sudo docker-stack-backup run`.
 
 Die Major-Version von Postgres (`stack_version_paperless_postgres`) **nicht** einfach ändern. Dafür ist eine Migration der Daten nötig.
+
+## Betrieb und Sicherheit
+
+### Uptime Kuma (Überwachung)
+
+Beim ersten Aufruf legst du das Admin-Konto an. Danach richtest du für jeden Dienst einen Monitor vom Typ „HTTP(s)“ ein, mit den Adressen aus der Tabelle oben. Unter *Einstellungen → Benachrichtigungen* hinterlegst du, wohin Meldungen gehen, z. B. E-Mail, Teams oder Telegram.
+
+**Backup überwachen:** Leg einen Monitor vom Typ **Push** an, z. B. mit einem Intervall von 25 Stunden. Trag dessen URL im Web-Installer unter *Backup → Überwachung* ein, oder setze `stack_backup_healthcheck_url`. Das Backup meldet sich dann nach jedem Lauf. Bleibt die Meldung aus oder schlägt das Backup fehl, schlägt Uptime Kuma Alarm.
+
+### Diun (neue Versionen)
+
+Diun prüft montags, ob es für die eingesetzten Dienste neuere Versionen gibt, und schickt dann eine E-Mail. Dafür muss der E-Mail-Versand eingerichtet sein. **Diun installiert nichts selbst.** Die Versionen bleiben fest, bis du sie im Inventory änderst (siehe [Updates](#updates)). Weitere Benachrichtigungswege wie Teams oder Telegram gehen über `stack_diun_extra_env`.
+
+### Automatische Sicherheitsupdates
+
+Sicherheitsupdates der Distribution werden täglich per `unattended-upgrades` eingespielt. Die Docker-Pakete sind davon ausgenommen. Ein automatischer Neustart ist ausgeschaltet. Einschalten kannst du ihn mit `stack_auto_updates_reboot: true`, der Zeitpunkt ist dann standardmäßig 04:00 Uhr.
+
+### VPN (wg-easy)
+
+1. **Öffentliche Adresse:** Der Server braucht eine Adresse, unter der er von außen erreichbar ist (`stack_vpn_host`). Das ist entweder eine feste IP oder ein DynDNS-Name, z. B. über die Fritzbox (MyFRITZ!) oder einen DynDNS-Dienst.
+2. **Portfreigabe:** Am Router UDP-Port **51820** auf die IP des Servers weiterleiten.
+3. **Geräte anlegen:** In der VPN-Oberfläche (Benutzer `admin`) legst du pro Gerät einen Zugang an. Auf dem Handy scannst du den QR-Code mit der WireGuard-App, am PC importierst du die Konfigurationsdatei.
+
+Über das VPN sind nur das Firmennetz und das VPN-Netz erreichbar (Split-Tunnel), der restliche Internetverkehr läuft normal. Die Einstellungen des ersten Starts änderst du später direkt in der VPN-Oberfläche.
+
+### AdGuard Home (interner DNS)
+
+AdGuard Home wird automatisch eingerichtet, mit dem Admin-Konto aus `.secrets`. Ist eine Domain gesetzt, zeigt `*.<domain>` intern automatisch auf den Server. Damit alle Geräte AdGuard nutzen, trägst du im **Router in den DHCP-Einstellungen die IP des Servers als DNS-Server** ein. VPN-Geräte nutzen AdGuard automatisch.
+
+> Fällt der Server aus, funktioniert die Namensauflösung im Netz nicht mehr. Trag im Router zusätzlich einen zweiten DNS-Server ein, z. B. den Router selbst, wenn das bei deinem Router möglich ist.
+
+### E-Mail-Versand
+
+Optional. Wird genutzt für Update-Meldungen von Diun, Einladungen in Vaultwarden und „Passwort vergessen“ in Paperless. Du richtest ihn im Web-Installer ein (Abschnitt *E-Mail-Versand*) oder im Inventory über `stack_smtp_host`, `stack_smtp_port`, `stack_smtp_security`, `stack_smtp_username`, `stack_smtp_password`, `stack_smtp_from` und `stack_notify_email`.
+
+---
 
 ## Hinweise zur Sicherheit
 

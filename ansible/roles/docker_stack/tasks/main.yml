@@ -15,6 +15,11 @@
   ansible.builtin.import_tasks: stack.yml
   tags: [stack]
 
+- name: AdGuard Home einrichten
+  ansible.builtin.include_tasks: adguard.yml
+  when: stack_enable_adguard | bool
+  tags: [adguard]
+
 - name: Immich einrichten
   ansible.builtin.include_tasks: immich.yml
   when: stack_enable_immich | bool
@@ -28,6 +33,10 @@
     - not (stack_enable_immich | bool)
     - (stack_dir ~ '/immich/docker-compose.yml') is file
   tags: [immich]
+
+- name: Automatische Sicherheitsupdates
+  ansible.builtin.import_tasks: auto_updates.yml
+  tags: [updates]
 
 - name: Backup einrichten
   ansible.builtin.include_tasks: backup.yml

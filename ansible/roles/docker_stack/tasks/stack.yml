@@ -21,6 +21,11 @@
     - { path: caddy, when: "{{ _stack_caddy_enabled }}" }
     - { path: caddy/data, when: "{{ _stack_caddy_enabled }}" }
     - { path: caddy/config, when: "{{ _stack_caddy_enabled }}" }
+    - { path: uptime-kuma, when: "{{ stack_enable_uptime_kuma }}" }
+    - { path: diun, when: "{{ stack_enable_diun }}" }
+    - { path: wg-easy, mode: "0700", when: "{{ stack_enable_wg_easy }}" }
+    - { path: adguard/work, when: "{{ stack_enable_adguard }}" }
+    - { path: adguard/conf, mode: "0700", when: "{{ stack_enable_adguard }}" }
   when: item.when | default(true) | bool
   loop_control:
     label: "{{ item.path }}"
