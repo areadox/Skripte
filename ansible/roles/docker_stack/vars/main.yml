@@ -107,3 +107,20 @@ _stack_docker_arch_map:
   x86_64: amd64
   aarch64: arm64
   armv7l: armhf
+
+# Ungefährer Platzbedarf (GB) beim ersten Download je Dienstgruppe.
+# Geprüft wird jeweils das Haupt-Image; ist es schon da, zählt die Gruppe nicht.
+# (Werte auch im Web-Installer: installer/web_installer.py)
+_stack_disk_requirements:
+  - name: immich
+    enabled: "{{ stack_enable_immich }}"
+    image: ghcr.io/immich-app/immich-server:v{{ stack_version_immich }}
+    gb: 15
+  - name: paperless
+    enabled: "{{ stack_enable_paperless }}"
+    image: paperlessngx/paperless-ngx:{{ stack_version_paperless }}
+    gb: 4
+  - name: caddy-build
+    enabled: "{{ _stack_acme }}"
+    image: docker-stack-caddy:{{ stack_version_caddy }}-{{ stack_dns_provider }}
+    gb: 2

@@ -1,0 +1,604 @@
+#!/usr/bin/env python3
+"""
+Web-Installer für den Docker-Stack.
+
+Wird von "Docker_stack.sh --web" gestartet (mit dem Python der Ansible-venv,
+damit PyYAML verfügbar ist). Stellt eine Weboberfläche per HTTPS bereit, über
+die die Einstellungen eingegeben werden, schreibt ansible/inventory/local.yml,
+startet das Playbook und zeigt den Fortschritt live an. Beendet sich nach der
+Installation selbst (oder nach längerer Untätigkeit).
+
+Sicherheit:
+  * Zugriff nur mit dem einmaligen Token aus dem Terminal (danach Cookie)
+  * HTTPS mit selbstsigniertem Zertifikat (Zugangsdaten gehen übers Netz)
+  * POST-Anfragen nur von derselben Herkunft (Origin-Prüfung)
+  * läuft nur während der Installation
+"""
+
+import argparse
+import datetime
+import hmac
+import http.server
+import ipaddress
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from http import cookies
+from urllib.parse import parse_qs, urlparse
+
+import yaml
+
+COOKIE_NAME = "dsi_token"
+IDLE_TIMEOUT = 60 * 60          # Sekunden ohne Anfrage, bis der Installer sich beendet
+STACK_DIR = "/opt/docker_services"
+
+SERVICES = [
+    # name, Titel, Beschreibung, Subdomain, Port ohne Domain, Schema ohne Domain
+    ("portainer", "Portainer", "Verwaltung der Docker-Container", "portainer", 9443, "https"),
+    ("immich", "Immich", "Fotos und Videos (braucht viel Speicher)", "fotos", 2283, "http"),
+    ("paperless", "Paperless-ngx", "Dokumentenarchiv mit Texterkennung", "dokumente", 8000, "http"),
+    ("vaultwarden", "Vaultwarden", "Passwortmanager (Bitwarden-kompatibel)", "vault", 8443, "https"),
+    ("heimdall", "Heimdall", "Startseite mit Links", "start", 8081, "http"),
+]
+
+DNS_PROVIDERS = {
+    "cloudflare": ("Cloudflare", ["CF_API_TOKEN"]),
+    "hetzner": ("Hetzner", ["HETZNER_API_TOKEN"]),
+    "ionos": ("IONOS", ["IONOS_API_TOKEN"]),
+    "netcup": ("netcup", ["NETCUP_CUSTOMER_NUMBER", "NETCUP_API_KEY", "NETCUP_API_PASSWORD"]),
+    "desec": ("deSEC", ["DESEC_TOKEN"]),
+    "internal": ("Eigene CA (ohne DNS-API)", []),
+}
+
+# Platzbedarf beim ersten Download (GB) – gleiche Werte wie in
+# ansible/roles/docker_stack/vars/main.yml (_stack_disk_requirements)
+DISK_RESERVE_GB = 3
+DISK_GB = {"immich": 15, "paperless": 4, "caddy-build": 2}
+
+# Schlüssel in local.yml, die der Installer verwaltet (alles andere bleibt erhalten)
+MANAGED_KEYS = {
+    "stack_host_ip", "stack_domain", "stack_dns_provider", "stack_dns_credentials",
+    "stack_acme_email", "stack_backup_enabled", "stack_backup_repository",
+    "stack_backup_password",
+} | {f"stack_enable_{s[0]}" for s in SERVICES}
+
+RE_DOMAIN = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+RE_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+# --------------------------------------------------------------------------
+# Hilfsfunktionen
+# --------------------------------------------------------------------------
+def detect_ip():
+    """IP der Schnittstelle mit der Default-Route (ohne Pakete zu senden)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("1.1.1.1", 53))
+            return s.getsockname()[0]
+    except OSError:
+        return ""
+
+
+def free_gb():
+    path = "/var/lib/docker" if os.path.isdir("/var/lib/docker") else "/var/lib"
+    return shutil.disk_usage(path).free // (1024 ** 3)
+
+
+def image_present(image):
+    if not shutil.which("docker"):
+        return False
+    try:
+        return subprocess.run(["docker", "image", "inspect", image], capture_output=True,
+                              timeout=20).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def role_default(name):
+    """Wert aus defaults/main.yml der Rolle (für Versionsnummern)."""
+    try:
+        with open(os.path.join(ARGS.ansible_dir, "roles/docker_stack/defaults/main.yml")) as f:
+            return str(yaml.safe_load(f).get(name, ""))
+    except OSError:
+        return ""
+
+
+def missing_disk_groups(settings_or_none=None):
+    """Welche Dienstgruppen müssen noch heruntergeladen werden? -> {gruppe: gb}"""
+    hostvars = load_hostvars()
+    immich_v = hostvars.get("stack_version_immich") or role_default("stack_version_immich")
+    paperless_v = hostvars.get("stack_version_paperless") or role_default("stack_version_paperless")
+    caddy_v = hostvars.get("stack_version_caddy") or role_default("stack_version_caddy")
+    images = {
+        "immich": f"ghcr.io/immich-app/immich-server:v{immich_v}",
+        "paperless": f"paperlessngx/paperless-ngx:{paperless_v}",
+    }
+    result = {g: gb for g, gb in DISK_GB.items() if g in images and not image_present(images[g])}
+    provider = (settings_or_none or {}).get("dns_provider", "")
+    if provider and provider != "internal":
+        if not image_present(f"docker-stack-caddy:{caddy_v}-{provider}"):
+            result["caddy-build"] = DISK_GB["caddy-build"]
+    return result
+
+
+def load_inventory():
+    if not os.path.isfile(ARGS.inventory):
+        return None
+    with open(ARGS.inventory) as f:
+        return yaml.safe_load(f) or {}
+
+
+def load_hostvars():
+    try:
+        inv = load_inventory() or {}
+        return inv["all"]["children"]["docker_stack"]["hosts"]["localhost"] or {}
+    except (KeyError, TypeError, OSError, yaml.YAMLError):
+        return {}
+
+
+def read_secrets():
+    result = {}
+    try:
+        with open(os.path.join(STACK_DIR, ".secrets")) as f:
+            for line in f:
+                m = re.match(r'^([A-Z_]+)="?([^"]*)"?\s*$', line)
+                if m:
+                    result[m.group(1)] = m.group(2)
+    except OSError:
+        pass
+    return result
+
+
+def random_password(length=32):
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+    return "".join(secrets.choice(alphabet) for _ in range(length))
+
+
+# --------------------------------------------------------------------------
+# Einstellungen: aktueller Stand, Prüfung, Speichern
+# --------------------------------------------------------------------------
+def current_settings():
+    """Vorhandene Einstellungen für das Formular (ohne geheime Werte)."""
+    hv = load_hostvars()
+    creds = hv.get("stack_dns_credentials") or {}
+    return {
+        "host_ip": hv.get("stack_host_ip") or detect_ip(),
+        "services": {s[0]: bool(hv.get(f"stack_enable_{s[0]}", True)) for s in SERVICES},
+        "domain": hv.get("stack_domain", ""),
+        "dns_provider": hv.get("stack_dns_provider", "cloudflare") if hv.get("stack_domain") else "cloudflare",
+        "dns_credentials_saved": sorted(k for k, v in creds.items() if v),
+        "acme_email": hv.get("stack_acme_email", ""),
+        "backup_enabled": bool(hv.get("stack_backup_enabled", True)),
+        "backup_repository": hv.get("stack_backup_repository", "") or "/var/backups/restic",
+        "backup_password_saved": bool(hv.get("stack_backup_password")),
+    }
+
+
+def validate(data):
+    """Prüft die Formulardaten. Rückgabe: (fehler: dict feld->text, normalisierte daten)."""
+    errors = {}
+    saved = load_hostvars()
+    s = {}
+
+    ip = str(data.get("host_ip", "")).strip()
+    try:
+        if ipaddress.ip_address(ip).version != 4:
+            raise ValueError
+        s["host_ip"] = ip
+    except ValueError:
+        errors["host_ip"] = "Bitte eine gültige IPv4-Adresse eingeben."
+
+    services = data.get("services") or {}
+    s["services"] = {name: bool(services.get(name, False)) for name, *_ in SERVICES}
+    if not any(s["services"].values()):
+        errors["services"] = "Mindestens einen Dienst auswählen."
+
+    domain = str(data.get("domain", "")).strip().lower().rstrip(".")
+    s["domain"] = domain
+    if domain:
+        if not RE_DOMAIN.match(domain):
+            errors["domain"] = "Ungültige Domain (Beispiel: intern.firma.de)."
+        provider = data.get("dns_provider", "")
+        if provider not in DNS_PROVIDERS:
+            errors["dns_provider"] = "Bitte einen Anbieter auswählen."
+        else:
+            s["dns_provider"] = provider
+            old_creds = saved.get("stack_dns_credentials") or {}
+            new_creds = data.get("dns_credentials") or {}
+            creds = {}
+            for key in DNS_PROVIDERS[provider][1]:
+                value = str(new_creds.get(key, "")).strip() or str(old_creds.get(key, ""))
+                if not value:
+                    errors[f"cred_{key}"] = "Wird benötigt."
+                elif "'" in value:
+                    errors[f"cred_{key}"] = "Darf kein ' enthalten."
+                creds[key] = value
+            s["dns_credentials"] = creds
+        email = str(data.get("acme_email", "")).strip()
+        if email and not RE_EMAIL.match(email):
+            errors["acme_email"] = "Ungültige E-Mail-Adresse."
+        s["acme_email"] = email
+
+    s["backup_enabled"] = bool(data.get("backup_enabled"))
+    if s["backup_enabled"]:
+        repo = str(data.get("backup_repository", "")).strip()
+        if not repo:
+            errors["backup_repository"] = "Bitte ein Backup-Ziel angeben."
+        s["backup_repository"] = repo
+        if saved.get("stack_backup_password"):
+            # Ein vorhandenes Repository ist mit diesem Passwort verschlüsselt – nie ändern.
+            # Wurde es in dieser Sitzung erzeugt (z.B. erster Versuch fehlgeschlagen),
+            # muss es am Ende trotzdem angezeigt werden.
+            s["backup_password"] = saved["stack_backup_password"]
+            s["backup_password_generated"] = s["backup_password"] in SESSION_PASSWORDS
+        elif data.get("backup_password_auto", True):
+            s["backup_password"] = random_password()
+            s["backup_password_generated"] = True
+        else:
+            pw = str(data.get("backup_password", ""))
+            if len(pw) < 12:
+                errors["backup_password"] = "Mindestens 12 Zeichen."
+            s["backup_password"] = pw
+            s["backup_password_generated"] = False
+
+    # Speicherplatz
+    groups = missing_disk_groups(s if domain else None)
+    needed = DISK_RESERVE_GB + sum(
+        gb for g, gb in groups.items()
+        if (g == "caddy-build") or s["services"].get(g, False))
+    s["disk"] = {"free_gb": free_gb(), "needed_gb": needed}
+    if s["disk"]["free_gb"] < needed:
+        errors["disk"] = (f"Zu wenig Speicherplatz: {s['disk']['free_gb']} GB frei, benötigt ca. "
+                          f"{needed} GB. Platte vergrößern oder Dienste (v.a. Immich) abwählen.")
+    return errors, s
+
+
+def save_inventory(s):
+    if s.get("backup_password_generated"):
+        SESSION_PASSWORDS.add(s["backup_password"])
+    inv = load_inventory() or {}
+    hosts = (inv.setdefault("all", {}).setdefault("children", {})
+             .setdefault("docker_stack", {}).setdefault("hosts", {}))
+    hv = hosts.get("localhost") or {}
+    for key in MANAGED_KEYS:
+        hv.pop(key, None)
+    hv.setdefault("ansible_connection", "local")
+    hv.setdefault("ansible_python_interpreter", "/usr/bin/python3")
+    hv["stack_host_ip"] = s["host_ip"]
+    for name, enabled in s["services"].items():
+        if not enabled:
+            hv[f"stack_enable_{name}"] = False
+    if s["domain"]:
+        hv["stack_domain"] = s["domain"]
+        hv["stack_dns_provider"] = s["dns_provider"]
+        if s.get("dns_credentials"):
+            hv["stack_dns_credentials"] = s["dns_credentials"]
+        if s.get("acme_email"):
+            hv["stack_acme_email"] = s["acme_email"]
+    hv["stack_backup_enabled"] = s["backup_enabled"]
+    if s["backup_enabled"]:
+        hv["stack_backup_repository"] = s["backup_repository"]
+        hv["stack_backup_password"] = s["backup_password"]
+    hosts["localhost"] = hv
+
+    os.makedirs(os.path.dirname(ARGS.inventory), exist_ok=True)
+    tmp = ARGS.inventory + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("---\n")
+        f.write(f"# Erzeugt vom Web-Installer am {datetime.datetime.now():%Y-%m-%d %H:%M:%S}.\n")
+        f.write("# Kann von Hand geändert werden; alle Optionen: "
+                "ansible/roles/docker_stack/defaults/main.yml\n")
+        yaml.safe_dump(inv, f, allow_unicode=True, sort_keys=False, default_flow_style=False)
+    os.replace(tmp, ARGS.inventory)
+
+
+# --------------------------------------------------------------------------
+# Playbook-Lauf
+# --------------------------------------------------------------------------
+class Run:
+    lock = threading.Lock()
+    status = "idle"          # idle | running | success | failed
+    lines = []
+    current_task = ""
+    started = None
+    finished = None
+    settings = None
+    proc = None
+
+
+def run_playbook(settings):
+    with Run.lock:
+        Run.status, Run.lines, Run.current_task = "running", [], "Starte ..."
+        Run.started, Run.finished, Run.settings = time.time(), None, settings
+    env = dict(os.environ, ANSIBLE_NOCOLOR="1", ANSIBLE_FORCE_COLOR="0", PYTHONUNBUFFERED="1",
+               ANSIBLE_LOG_PATH=ARGS.log)
+    cmd = [ARGS.playbook, "-i", ARGS.inventory, "site.yml"]
+    try:
+        Run.proc = subprocess.Popen(cmd, cwd=ARGS.ansible_dir, env=env, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True, bufsize=1)
+        for line in Run.proc.stdout:
+            line = line.rstrip("\n")
+            with Run.lock:
+                Run.lines.append(line)
+                m = re.match(r"^TASK \[(?:docker_stack : )?(.*?)\]", line)
+                if m:
+                    Run.current_task = m.group(1)
+        rc = Run.proc.wait()
+    except OSError as exc:
+        with Run.lock:
+            Run.lines.append(f"Fehler beim Start von Ansible: {exc}")
+        rc = 1
+    with Run.lock:
+        Run.status = "success" if rc == 0 else "failed"
+        Run.finished = time.time()
+
+
+def result_info():
+    """Adressen und Zugangsdaten nach erfolgreicher Installation."""
+    s = Run.settings or {}
+    sec = read_secrets()
+    urls = []
+    for name, title, _desc, sub, port, scheme in SERVICES:
+        if not s.get("services", {}).get(name):
+            continue
+        url = f"https://{sub}.{s['domain']}" if s.get("domain") else f"{scheme}://{s['host_ip']}:{port}"
+        urls.append({"title": title, "url": url})
+    creds = []
+    if s.get("services", {}).get("portainer"):
+        creds.append({"label": "Portainer (Benutzer admin)", "value": sec.get("PORTAINER_PASSWORD", "")})
+    if s.get("services", {}).get("paperless"):
+        creds.append({"label": "Paperless (Benutzer admin)", "value": sec.get("PAPERLESS_ADMIN_PASSWORD", "")})
+    if s.get("services", {}).get("vaultwarden"):
+        creds.append({"label": "Vaultwarden Admin-Token (/admin)", "value": sec.get("VAULTWARDEN_ADMIN_TOKEN", "")})
+    hints = []
+    if s.get("domain") and s.get("dns_provider") != "internal":
+        hints.append(f"DNS-Eintrag nötig: *.{s['domain']} → {s['host_ip']}")
+    if s.get("domain") and s.get("dns_provider") == "internal" or (not s.get("domain") and s.get("services", {}).get("vaultwarden")):
+        hints.append("Eigene Zertifizierungsstelle: Root-Zertifikat auf den Geräten installieren: "
+                     f"{STACK_DIR}/caddy/data/caddy/pki/authorities/local/root.crt")
+    if s.get("services", {}).get("immich"):
+        hints.append("Immich: Admin-Konto beim ersten Aufruf anlegen.")
+    return {
+        "urls": urls,
+        "credentials": creds,
+        "backup_password": s.get("backup_password") if s.get("backup_enabled") else None,
+        "backup_password_new": bool(s.get("backup_password_generated")),
+        "secrets_file": f"{STACK_DIR}/.secrets",
+        "hints": hints,
+    }
+
+
+# --------------------------------------------------------------------------
+# HTTP
+# --------------------------------------------------------------------------
+LAST_REQUEST = time.time()
+SHUTDOWN = threading.Event()
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    server_version = "DockerStackInstaller"
+    sys_version = ""
+
+    def log_message(self, fmt, *args):  # ruhig bleiben
+        pass
+
+    # --- Antworten ---
+    def send(self, code, body, ctype="application/json; charset=utf-8", extra=None):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body, ensure_ascii=False)
+        data = body.encode("utf-8") if isinstance(body, str) else body
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                         "script-src 'self' 'unsafe-inline'; frame-ancestors 'none'")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    # --- Zugriffsschutz ---
+    def authorized(self):
+        c = cookies.SimpleCookie(self.headers.get("Cookie", ""))
+        value = c[COOKIE_NAME].value if COOKIE_NAME in c else ""
+        return hmac.compare_digest(value.encode(), TOKEN.encode())
+
+    def same_origin(self):
+        origin = self.headers.get("Origin")
+        return origin is None or urlparse(origin).netloc == self.headers.get("Host", "")
+
+    def deny(self):
+        time.sleep(1)
+        self.send(403, PAGE_DENIED, "text/html; charset=utf-8")
+
+    def read_json(self):
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        if length > 100_000:
+            raise ValueError("zu groß")
+        return json.loads(self.rfile.read(length) or b"{}")
+
+    # --- GET ---
+    def do_GET(self):
+        global LAST_REQUEST
+        LAST_REQUEST = time.time()
+        url = urlparse(self.path)
+        if url.path == "/":
+            token = parse_qs(url.query).get("token", [""])[0]
+            if token:
+                if hmac.compare_digest(token.encode(), TOKEN.encode()):
+                    self.send(303, "", extra={
+                        "Location": "/",
+                        "Set-Cookie": f"{COOKIE_NAME}={TOKEN}; Path=/; Secure; HttpOnly; SameSite=Strict",
+                    })
+                else:
+                    self.deny()
+                return
+            if not self.authorized():
+                return self.deny()
+            return self.send(200, PAGE_HTML, "text/html; charset=utf-8")
+        if not self.authorized():
+            return self.deny()
+        if url.path == "/api/info":
+            settings = current_settings()
+            groups = missing_disk_groups()
+            return self.send(200, {
+                "settings": settings,
+                "services": [{"name": n, "title": t, "desc": d, "sub": sub, "port": p, "scheme": sc}
+                             for n, t, d, sub, p, sc in SERVICES],
+                "providers": [{"id": k, "title": v[0], "keys": v[1]} for k, v in DNS_PROVIDERS.items()],
+                "disk": {"free_gb": free_gb(), "reserve_gb": DISK_RESERVE_GB, "missing": groups},
+                "first_install": not os.path.isfile(os.path.join(STACK_DIR, ".secrets")),
+                "status": Run.status,
+            })
+        if url.path == "/api/progress":
+            start = int(parse_qs(url.query).get("from", ["0"])[0] or 0)
+            with Run.lock:
+                resp = {
+                    "status": Run.status,
+                    "task": Run.current_task,
+                    "lines": Run.lines[start:],
+                    "next": len(Run.lines),
+                    "elapsed": int((Run.finished or time.time()) - Run.started) if Run.started else 0,
+                }
+            if resp["status"] == "success":
+                resp["result"] = result_info()
+            return self.send(200, resp)
+        self.send(404, {"error": "nicht gefunden"})
+
+    # --- POST ---
+    def do_POST(self):
+        global LAST_REQUEST
+        LAST_REQUEST = time.time()
+        if not self.authorized() or not self.same_origin():
+            return self.deny()
+        path = urlparse(self.path).path
+        if path == "/api/shutdown":
+            self.send(200, {"ok": True})
+            SHUTDOWN.set()
+            return
+        try:
+            data = self.read_json()
+        except (ValueError, json.JSONDecodeError):
+            return self.send(400, {"error": "Ungültige Anfrage"})
+        if path == "/api/validate":
+            errors, s = validate(data)
+            return self.send(200, {"ok": not errors, "errors": errors, "disk": s["disk"]})
+        if path == "/api/install":
+            with Run.lock:
+                if Run.status == "running":
+                    return self.send(409, {"error": "Installation läuft bereits"})
+            errors, s = validate(data)
+            if errors:
+                return self.send(200, {"ok": False, "errors": errors, "disk": s["disk"]})
+            save_inventory(s)
+            threading.Thread(target=run_playbook, args=(s,), daemon=True).start()
+            return self.send(200, {"ok": True})
+        self.send(404, {"error": "nicht gefunden"})
+
+
+def make_cert(tmpdir, ip):
+    cert, key = os.path.join(tmpdir, "cert.pem"), os.path.join(tmpdir, "key.pem")
+    san = "subjectAltName=DNS:localhost,IP:127.0.0.1" + (f",IP:{ip}" if ip else "")
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+                    "-subj", "/CN=Docker-Stack-Installer", "-addext", san,
+                    "-keyout", key, "-out", cert], check=True, capture_output=True)
+    return cert, key
+
+
+def watchdog(server):
+    while not SHUTDOWN.wait(10):
+        idle = time.time() - LAST_REQUEST
+        if idle > IDLE_TIMEOUT and Run.status != "running":
+            print("Keine Aktivität seit 60 Minuten – Installer wird beendet.", flush=True)
+            break
+    # nach "Fertig" kurz warten, damit die Antwort noch ankommt
+    time.sleep(1)
+    server.shutdown()
+
+
+def main():
+    global ARGS, TOKEN
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--ansible-dir", required=True)
+    p.add_argument("--inventory", required=True)
+    p.add_argument("--playbook", required=True, help="Pfad zu ansible-playbook")
+    p.add_argument("--log", default="/var/log/docker_stack_setup.log")
+    p.add_argument("--listen", default="0.0.0.0")
+    p.add_argument("--port", type=int, default=8888)
+    ARGS = p.parse_args()
+    TOKEN = secrets.token_urlsafe(24)
+
+    ip = detect_ip()
+    tmpdir = tempfile.mkdtemp(prefix="dsi-")
+    try:
+        cert, key = make_cert(tmpdir, ip)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(cert, key)
+        server = http.server.ThreadingHTTPServer((ARGS.listen, ARGS.port), Handler)
+        server.daemon_threads = True
+        server.socket = ctx.wrap_socket(server.socket, server_side=True)
+    except OSError as exc:
+        print(f"Installer konnte nicht starten: {exc}", file=sys.stderr)
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        return 1
+    finally:
+        # Schlüssel liegen nur noch im Speicher
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+    host = ip or "<IP-dieses-Servers>"
+    print()
+    print("=" * 74)
+    print(" WEB-INSTALLER GESTARTET – im Browser öffnen:")
+    print()
+    print(f"   https://{host}:{ARGS.port}/?token={TOKEN}")
+    print()
+    print(" Der Browser warnt vor dem Zertifikat (selbstsigniert) – das ist hier")
+    print(" normal: 'Erweitert' → 'Weiter zu ...' wählen.")
+    print(" Beenden: im Browser auf 'Installer beenden' oder hier Strg+C.")
+    print("=" * 74, flush=True)
+
+    threading.Thread(target=watchdog, args=(server,), daemon=True).start()
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if Run.proc and Run.proc.poll() is None:
+            print("Installation läuft noch – warte auf das Ende ...", flush=True)
+            Run.proc.wait()
+        server.server_close()
+    print(f"Web-Installer beendet. Status der Installation: {Run.status}", flush=True)
+    return 0 if Run.status in ("success", "idle") else 1
+
+
+ARGS = None
+TOKEN = ""
+SESSION_PASSWORDS = set()   # in dieser Sitzung erzeugte Backup-Passwörter
+
+PAGE_DENIED = """<!doctype html><html lang="de"><meta charset="utf-8"><title>Kein Zugriff</title>
+<body style="font-family:system-ui;max-width:40rem;margin:4rem auto;padding:0 1rem">
+<h1>Kein Zugriff</h1><p>Bitte den vollständigen Link mit <code>?token=…</code> aus dem Terminal öffnen.</p>
+</body></html>"""
+
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_installer.html"),
+          encoding="utf-8") as _f:
+    PAGE_HTML = _f.read()
+
+if __name__ == "__main__":
+    sys.exit(main())

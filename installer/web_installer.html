@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docker-Stack Installer</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --text: #1d2330; --muted: #5d6677; --line: #dde1e8;
+    --accent: #2f6fde; --accent-text: #ffffff; --ok: #1f8a4c; --warn: #b26a00; --err: #c62f2f;
+    --code: #f0f2f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171c; --card: #1d2128; --text: #e6e9ef; --muted: #9aa3b2; --line: #313743;
+      --accent: #5b8ef0; --accent-text: #0d1117; --ok: #4cc283; --warn: #e0a640; --err: #f07070;
+      --code: #262b33;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 8px 0 4px; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  p.lead { color: var(--muted); margin: 0 0 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+          padding: 20px; margin-bottom: 16px; }
+  label.field { display: block; margin: 12px 0 4px; font-weight: 600; }
+  .hint { color: var(--muted); font-size: .9rem; margin: 4px 0 0; }
+  input[type=text], input[type=password], input[type=email], select {
+    width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 7px;
+    background: var(--bg); color: var(--text); font: inherit; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .check { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; cursor: pointer; }
+  .check input { margin-top: 4px; width: 17px; height: 17px; accent-color: var(--accent); }
+  .check small { display: block; color: var(--muted); }
+  .error { color: var(--err); font-size: .9rem; margin-top: 4px; }
+  .hidden { display: none !important; }
+  .disk { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-weight: 600; }
+  .bar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin-top: 8px; }
+  .bar > div { height: 100%; background: var(--ok); width: 0; transition: width .3s; }
+  .bar.bad > div { background: var(--err); }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 11px 20px;
+           cursor: pointer; background: var(--accent); color: var(--accent-text); }
+  button.secondary { background: transparent; color: var(--text); border: 1px solid var(--line); }
+  button:disabled { opacity: .5; cursor: default; }
+  .actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .status { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+  .spinner { width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent);
+             border-radius: 50%; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  pre.log { background: var(--code); border-radius: 8px; padding: 12px; height: 340px; overflow: auto;
+            font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            white-space: pre-wrap; word-break: break-word; margin: 12px 0 0; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 8px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { color: var(--muted); width: 42%; }
+  code, .secret { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+                  background: var(--code); padding: 2px 6px; border-radius: 5px; word-break: break-all; }
+  .banner { border-left: 4px solid var(--warn); background: var(--code); padding: 12px 14px;
+            border-radius: 6px; margin: 12px 0; }
+  .banner.ok { border-color: var(--ok); }
+  .banner.err { border-color: var(--err); }
+  a { color: var(--accent); }
+  .copy { font-size: .8rem; padding: 3px 8px; margin-left: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Docker-Stack Installer</h1>
+  <p class="lead">Richtet Portainer, Immich, Paperless, Vaultwarden und Heimdall mit festen
+     Versionen, täglichem Backup und optional internem HTTPS ein.</p>
+
+  <div id="loading" class="card"><div class="status"><div class="spinner"></div>Lade ...</div></div>
+
+  <!-- ===================== FORMULAR ===================== -->
+  <form id="form" class="hidden" autocomplete="off" novalidate>
+    <section class="card">
+      <h2>1. Server</h2>
+      <label class="field" for="host_ip">IP-Adresse dieses Servers im Netzwerk</label>
+      <input type="text" id="host_ip" inputmode="decimal">
+      <div class="error" data-err="host_ip"></div>
+    </section>
+
+    <section class="card">
+      <h2>2. Dienste</h2>
+      <div id="services"></div>
+      <div class="error" data-err="services"></div>
+    </section>
+
+    <section class="card">
+      <h2>3. Internes HTTPS mit Domain <span class="hint">(optional)</span></h2>
+      <label class="field" for="domain">Domain</label>
+      <input type="text" id="domain" placeholder="z.B. intern.firma.de – leer lassen für Zugriff über IP und Ports">
+      <div class="error" data-err="domain"></div>
+      <p class="hint" id="domain_hint">Die Dienste sind dann z.B. unter <code>https://vault.intern.firma.de</code> erreichbar.</p>
+
+      <div id="domain_options" class="hidden">
+        <label class="field" for="dns_provider">Zertifikat über</label>
+        <select id="dns_provider"></select>
+        <div class="error" data-err="dns_provider"></div>
+        <p class="hint" id="provider_hint"></p>
+        <div id="creds"></div>
+        <div id="email_wrap">
+          <label class="field" for="acme_email">E-Mail für Let's Encrypt <span class="hint">(optional, für Ablauf-Warnungen)</span></label>
+          <input type="email" id="acme_email">
+          <div class="error" data-err="acme_email"></div>
+        </div>
+        <div class="banner" id="dns_banner"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>4. Backup</h2>
+      <label class="check"><input type="checkbox" id="backup_enabled">
+        <span>Tägliches Backup mit restic einrichten<small>Datenbanken und alle Daten, verschlüsselt, 7 Tage / 4 Wochen / 12 Monate</small></span></label>
+      <div id="backup_options">
+        <label class="field" for="backup_repository">Backup-Ziel</label>
+        <input type="text" id="backup_repository">
+        <p class="hint">Ordner (z.B. externe Platte <code>/mnt/backup/restic</code>),
+          <code>sftp:benutzer@nas:/pfad</code>, <code>s3:…</code> oder <code>rest:…</code>.
+          Im echten Betrieb <b>nicht</b> auf derselben Platte wie der Server.</p>
+        <div class="error" data-err="backup_repository"></div>
+
+        <div id="pw_saved" class="banner ok hidden">Es ist bereits ein Backup-Passwort gespeichert.
+          Es wird beibehalten (das vorhandene Backup ist damit verschlüsselt).</div>
+        <div id="pw_new">
+          <label class="check"><input type="checkbox" id="backup_password_auto" checked>
+            <span>Backup-Passwort automatisch erzeugen<small>Wird nach der Installation angezeigt – dann notieren!</small></span></label>
+          <div id="pw_manual" class="hidden">
+            <label class="field" for="backup_password">Backup-Passwort (mind. 12 Zeichen)</label>
+            <input type="password" id="backup_password" autocomplete="new-password">
+            <div class="error" data-err="backup_password"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>5. Speicherplatz</h2>
+      <div class="disk"><span id="disk_text"></span><span id="disk_need"></span></div>
+      <div class="bar" id="disk_bar"><div></div></div>
+      <div class="error" data-err="disk"></div>
+    </section>
+
+    <div class="banner err hidden" id="form_error"></div>
+    <div class="actions">
+      <button type="submit" id="install_btn">Installieren</button>
+      <span class="hint" id="install_hint">Dauert beim ersten Mal 10–20 Minuten.</span>
+    </div>
+  </form>
+
+  <!-- ===================== FORTSCHRITT ===================== -->
+  <section id="progress" class="card hidden">
+    <h2>Installation</h2>
+    <div class="status" id="run_status"><div class="spinner"></div><span id="run_text">Starte ...</span></div>
+    <p class="hint" id="run_elapsed"></p>
+    <details id="log_details" open>
+      <summary>Ausgabe anzeigen</summary>
+      <pre class="log" id="log"></pre>
+    </details>
+    <div class="actions hidden" id="fail_actions" style="margin-top:16px">
+      <button type="button" id="back_btn">Einstellungen ändern und erneut versuchen</button>
+    </div>
+  </section>
+
+  <!-- ===================== ERGEBNIS ===================== -->
+  <section id="result" class="hidden">
+    <div class="card">
+      <h2>✅ Fertig – die Dienste</h2>
+      <table id="urls"></table>
+    </div>
+    <div class="card" id="backup_card">
+      <h2>Backup-Passwort</h2>
+      <div class="banner"><b>Jetzt notieren und außerhalb des Servers aufbewahren</b> (Passwortmanager
+        auf einem anderen Gerät, Ausdruck im Tresor …). Ohne dieses Passwort ist keine
+        Wiederherstellung möglich.</div>
+      <p><span class="secret" id="backup_pw"></span><button type="button" class="secondary copy" data-copy="backup_pw">Kopieren</button></p>
+    </div>
+    <div class="card">
+      <h2>Zugangsdaten</h2>
+      <table id="creds_table"></table>
+      <p class="hint">Alle Passwörter stehen auch auf dem Server in <code id="secrets_file"></code>.</p>
+    </div>
+    <div class="card" id="hints_card">
+      <h2>Hinweise</h2>
+      <ul id="hints"></ul>
+    </div>
+    <div class="actions">
+      <button type="button" id="finish_btn">Installer beenden</button>
+      <span class="hint">Der Installer läuft nur während der Installation.</span>
+    </div>
+  </section>
+
+  <section id="bye" class="card hidden">
+    <h2>Installer beendet</h2>
+    <p>Das Fenster kann geschlossen werden. Erneut starten: <code>sudo ./Docker_stack.sh --web</code></p>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+let INFO = null;
+let logNext = 0;
+
+async function api(path, body) {
+  const opts = body === undefined ? {} : {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)
+  };
+  const r = await fetch(path, opts);
+  if (r.status === 403) { document.body.innerHTML = "<main><div class='card'><h2>Kein Zugriff</h2><p>Bitte den Link aus dem Terminal erneut öffnen.</p></div></main>"; throw new Error("403"); }
+  return r.json();
+}
+
+function el(tag, attrs = {}, children = []) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "text") e.textContent = v; else if (k === "html") e.innerHTML = v; else e.setAttribute(k, v);
+  }
+  for (const c of children) e.appendChild(c);
+  return e;
+}
+
+function show(id, on) { $(id).classList.toggle("hidden", !on); }
+
+/* ---------- Formular aufbauen ---------- */
+function buildForm() {
+  const s = INFO.settings;
+  $("host_ip").value = s.host_ip || "";
+
+  const svc = $("services");
+  for (const x of INFO.services) {
+    const cb = el("input", {type: "checkbox", id: "svc_" + x.name});
+    cb.checked = s.services[x.name] !== false;
+    cb.addEventListener("change", updateDisk);
+    svc.appendChild(el("label", {class: "check"}, [cb, el("span", {}, [
+      document.createTextNode(x.title), el("small", {text: x.desc})])]));
+  }
+
+  const sel = $("dns_provider");
+  for (const p of INFO.providers) sel.appendChild(el("option", {value: p.id, text: p.title}));
+  sel.value = s.dns_provider || "cloudflare";
+  sel.addEventListener("change", () => { buildCreds(); updateDisk(); });
+
+  $("domain").value = s.domain || "";
+  $("domain").addEventListener("input", () => { updateDomain(); updateDisk(); });
+  $("acme_email").value = s.acme_email || "";
+
+  $("backup_enabled").checked = s.backup_enabled;
+  $("backup_enabled").addEventListener("change", updateBackup);
+  $("backup_repository").value = s.backup_repository || "";
+  $("backup_password_auto").addEventListener("change", updateBackup);
+  show("pw_saved", s.backup_password_saved);
+  show("pw_new", !s.backup_password_saved);
+
+  if (!INFO.first_install) $("install_btn").textContent = "Speichern und aktualisieren";
+
+  buildCreds(); updateDomain(); updateBackup(); updateDisk();
+  show("loading", false); show("form", true);
+}
+
+function buildCreds() {
+  const box = $("creds"); box.innerHTML = "";
+  const p = INFO.providers.find((x) => x.id === $("dns_provider").value);
+  const saved = INFO.settings.dns_credentials_saved || [];
+  for (const key of p.keys) {
+    const input = el("input", {type: "password", id: "cred_" + key, autocomplete: "off"});
+    if (saved.includes(key)) input.placeholder = "gespeichert – leer lassen zum Behalten";
+    box.appendChild(el("label", {class: "field", for: "cred_" + key, text: key}));
+    box.appendChild(input);
+    box.appendChild(el("div", {class: "error", "data-err": "cred_" + key}));
+  }
+  const internal = p.id === "internal";
+  show("email_wrap", !internal);
+  $("provider_hint").textContent = internal
+    ? "Caddy erstellt eine eigene Zertifizierungsstelle. Deren Root-Zertifikat muss auf allen Geräten installiert werden, sonst warnt der Browser."
+    : "Echtes Let's-Encrypt-Wildcard-Zertifikat per DNS-Challenge – es muss kein Port aus dem Internet erreichbar sein. Benötigt einen API-Token des DNS-Anbieters (nur Recht zum Bearbeiten von DNS-Einträgen).";
+  updateDomain();
+}
+
+function updateDomain() {
+  const d = $("domain").value.trim();
+  show("domain_options", d.length > 0);
+  show("domain_hint", d.length === 0);
+  $("dns_banner").textContent = "DNS-Eintrag nicht vergessen:  *." + (d || "…") + "  →  " + ($("host_ip").value || "IP");
+}
+
+function updateBackup() {
+  const on = $("backup_enabled").checked;
+  show("backup_options", on);
+  show("pw_manual", !$("backup_password_auto").checked);
+}
+
+function updateDisk() {
+  const d = INFO.disk;
+  let need = d.reserve_gb;
+  for (const [group, gb] of Object.entries(d.missing)) {
+    const cb = $("svc_" + group);
+    if (cb && cb.checked) need += gb;
+  }
+  const prov = $("dns_provider").value;
+  if ($("domain").value.trim() && prov !== "internal") need += 2;
+  $("disk_text").textContent = d.free_gb + " GB frei";
+  $("disk_need").textContent = "benötigt ca. " + need + " GB";
+  const pct = Math.min(100, Math.round(need / Math.max(d.free_gb, 1) * 100));
+  $("disk_bar").firstElementChild.style.width = pct + "%";
+  $("disk_bar").classList.toggle("bad", need > d.free_gb);
+  const errBox = document.querySelector("[data-err=disk]");
+  errBox.textContent = need > d.free_gb ? "Zu wenig Platz. Platte vergrößern oder Dienste (v.a. Immich) abwählen." : "";
+}
+
+function collect() {
+  const services = {};
+  for (const x of INFO.services) services[x.name] = $("svc_" + x.name).checked;
+  const p = INFO.providers.find((x) => x.id === $("dns_provider").value);
+  const creds = {};
+  for (const key of p.keys) creds[key] = $("cred_" + key).value;
+  return {
+    host_ip: $("host_ip").value,
+    services,
+    domain: $("domain").value,
+    dns_provider: p.id,
+    dns_credentials: creds,
+    acme_email: $("acme_email").value,
+    backup_enabled: $("backup_enabled").checked,
+    backup_repository: $("backup_repository").value,
+    backup_password_auto: $("backup_password_auto").checked,
+    backup_password: $("backup_password").value,
+  };
+}
+
+function showErrors(errors) {
+  document.querySelectorAll("[data-err]").forEach((e) => { e.textContent = ""; });
+  let first = null;
+  for (const [k, v] of Object.entries(errors || {})) {
+    const box = document.querySelector(`[data-err="${k}"]`);
+    if (box) { box.textContent = v; first = first || box; }
+  }
+  const n = Object.keys(errors || {}).length;
+  $("form_error").textContent = n ? "Bitte die markierten Angaben prüfen." : "";
+  show("form_error", n > 0);
+  if (first) first.scrollIntoView({behavior: "smooth", block: "center"});
+}
+
+$("form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  $("install_btn").disabled = true;
+  try {
+    const r = await api("/api/install", collect());
+    if (!r.ok) { showErrors(r.errors || {form: r.error}); if (r.error) { $("form_error").textContent = r.error; show("form_error", true); } return; }
+    showErrors({});
+    startProgress();
+  } finally {
+    $("install_btn").disabled = false;
+  }
+});
+
+/* ---------- Fortschritt ---------- */
+function startProgress() {
+  show("form", false); show("progress", true); show("fail_actions", false);
+  $("log").textContent = ""; logNext = 0;
+  $("run_status").innerHTML = '<div class="spinner"></div><span id="run_text">Starte ...</span>';
+  poll();
+}
+
+async function poll() {
+  const r = await api("/api/progress?from=" + logNext);
+  if (r.lines.length) {
+    const log = $("log");
+    const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+    log.textContent += r.lines.join("\n") + "\n";
+    if (atBottom) log.scrollTop = log.scrollHeight;
+  }
+  logNext = r.next;
+  const min = Math.floor(r.elapsed / 60), sec = r.elapsed % 60;
+  $("run_elapsed").textContent = "Laufzeit: " + min + " min " + sec + " s";
+  if (r.status === "running") {
+    $("run_text").textContent = r.task || "…";
+    setTimeout(poll, 1500);
+  } else if (r.status === "success") {
+    $("run_status").innerHTML = "<span style='color:var(--ok)'>✔ Erfolgreich abgeschlossen</span>";
+    $("log_details").open = false;
+    showResult(r.result);
+  } else if (r.status === "failed") {
+    $("run_status").innerHTML = "<span style='color:var(--err)'>✖ Fehlgeschlagen – siehe Ausgabe (Ende)</span>";
+    show("fail_actions", true);
+    $("log").scrollTop = $("log").scrollHeight;
+  }
+}
+
+$("back_btn").addEventListener("click", async () => {
+  INFO = await api("/api/info");
+  show("progress", false); show("form", true);
+  if (!INFO.settings.backup_password_saved) { show("pw_saved", false); show("pw_new", true); }
+  else { show("pw_saved", true); show("pw_new", false); }
+});
+
+/* ---------- Ergebnis ---------- */
+function showResult(res) {
+  const urls = $("urls"); urls.innerHTML = "";
+  for (const u of res.urls) {
+    const a = el("a", {href: u.url, target: "_blank", rel: "noopener", text: u.url});
+    urls.appendChild(el("tr", {}, [el("td", {text: u.title}), el("td", {}, [a])]));
+  }
+  if (res.backup_password && res.backup_password_new) {
+    $("backup_pw").textContent = res.backup_password;
+    show("backup_card", true);
+  } else {
+    show("backup_card", false);
+  }
+  const ct = $("creds_table"); ct.innerHTML = "";
+  res.credentials.forEach((c, i) => {
+    const span = el("span", {class: "secret", id: "cred_out_" + i, text: c.value || "(siehe Datei)"});
+    const cell = [span];
+    if (c.value) cell.push(el("button", {type: "button", class: "secondary copy", "data-copy": "cred_out_" + i, text: "Kopieren"}));
+    ct.appendChild(el("tr", {}, [el("td", {text: c.label}), el("td", {}, cell)]));
+  });
+  $("secrets_file").textContent = res.secrets_file;
+  const hl = $("hints"); hl.innerHTML = "";
+  for (const h of res.hints) hl.appendChild(el("li", {text: h}));
+  show("hints_card", res.hints.length > 0);
+  show("result", true);
+  $("result").scrollIntoView({behavior: "smooth"});
+}
+
+document.addEventListener("click", async (ev) => {
+  const id = ev.target.getAttribute && ev.target.getAttribute("data-copy");
+  if (!id) return;
+  try { await navigator.clipboard.writeText($(id).textContent); ev.target.textContent = "Kopiert ✓"; }
+  catch (e) { ev.target.textContent = "Bitte markieren"; }
+});
+
+$("finish_btn").addEventListener("click", async () => {
+  try { await api("/api/shutdown", {}); } catch (e) { /* Server beendet sich */ }
+  show("result", false); show("progress", false); show("bye", true);
+});
+
+/* ---------- Start ---------- */
+(async () => {
+  INFO = await api("/api/info");
+  buildForm();
+  if (INFO.status === "running" || INFO.status === "success" || INFO.status === "failed") startProgress();
+})();
+</script>
+</body>
+</html>

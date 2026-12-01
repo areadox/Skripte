@@ -33,7 +33,24 @@ cd Skripte
 sudo ./Docker_stack.sh
 ```
 
-Beim ersten Start fragt das Skript die Einstellungen ab:
+### Einrichtung im Browser (Web-Installer)
+
+```bash
+sudo ./Docker_stack.sh --web
+```
+
+Im Terminal erscheint ein Link mit Zugangscode, z. B. `https://192.168.1.10:8888/?token=…`. Öffne ihn im Browser eines anderen Geräts im selben Netz. Der Browser warnt einmal vor dem selbstsignierten Zertifikat, das ist hier normal.
+
+Im Formular wählst du die Dienste, optional Domain und DNS-Anbieter und das Backup-Ziel. Der benötigte Speicherplatz wird direkt angezeigt. Nach einem Klick auf **Installieren** siehst du den Fortschritt live. Am Ende zeigt die Seite die Adressen, die Zugangsdaten und das Backup-Passwort zum Notieren an.
+
+- Der Installer ist nur mit dem Zugangscode erreichbar und läuft nur während der Einrichtung. Er beendet sich mit **Installer beenden** oder nach 60 Minuten ohne Aktivität.
+- Er schreibt dieselbe `ansible/inventory/local.yml` wie die Abfrage im Terminal. Die beiden Wege sind also austauschbar.
+- Spätere Änderungen: `--web` erneut starten. Gespeicherte Zugangsdaten bleiben erhalten, wenn du die Felder leer lässt. Ein vorhandenes Backup-Passwort wird nie geändert.
+- Anderer Port: `sudo ./Docker_stack.sh --web --port 9999`
+
+### Einrichtung im Terminal
+
+Ohne `--web` fragt das Skript beim ersten Start die Einstellungen im Terminal ab:
 
 - IP-Adresse des Servers
 - welche Dienste installiert werden sollen

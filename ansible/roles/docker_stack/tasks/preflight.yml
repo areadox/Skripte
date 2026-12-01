@@ -57,3 +57,42 @@
   loop:
     - "{{ stack_dir }}/docker-compose.yml"
     - "{{ stack_dir }}/.env"
+
+- name: Freien Speicherplatz prüfen
+  when: not (stack_skip_disk_check | bool)
+  block:
+    - name: Bereits vorhandene Images ermitteln
+      ansible.builtin.command:
+        cmd: docker image inspect {{ item.image }}
+      loop: "{{ _stack_disk_requirements }}"
+      loop_control:
+        label: "{{ item.name }}"
+      when: item.enabled | bool
+      register: _stack_image_check
+      changed_when: false
+      failed_when: false
+
+    - name: Freien Speicher für Docker ermitteln
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail;
+          df -P -BG "$(test -d /var/lib/docker && echo /var/lib/docker || echo /var/lib)"
+          | awk 'NR==2 {print $4}' | tr -d G
+        executable: /bin/bash
+      register: _stack_free_gb
+      changed_when: false
+
+    - name: Genug Speicherplatz vorhanden?
+      vars:
+        _needed: >-
+          {{ stack_disk_reserve_gb | int
+             + (_stack_image_check.results | rejectattr('skipped', 'defined')
+                | rejectattr('rc', 'equalto', 0) | map(attribute='item.gb') | map('int') | sum) }}
+      ansible.builtin.assert:
+        that: (_stack_free_gb.stdout | int) >= (_needed | int)
+        fail_msg: >-
+          Zu wenig Speicherplatz für Docker: {{ _stack_free_gb.stdout }} GB frei, benötigt
+          werden etwa {{ _needed }} GB (Immich allein ca. 15 GB). Platte vergrößern
+          (Ubuntu: evtl. ungenutzten LVM-Platz mit "lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv"
+          freigeben) oder Dienste abwählen. Prüfung abschalten: stack_skip_disk_check: true
+        success_msg: "{{ _stack_free_gb.stdout }} GB frei, benötigt ca. {{ _needed }} GB"

@@ -20,6 +20,15 @@
   when: stack_enable_immich | bool
   tags: [immich]
 
+- name: Immich stoppen, falls abgewählt (Daten bleiben erhalten)
+  community.docker.docker_compose_v2:
+    project_src: "{{ stack_dir }}/immich"
+    state: absent
+  when:
+    - not (stack_enable_immich | bool)
+    - (stack_dir ~ '/immich/docker-compose.yml') is file
+  tags: [immich]
+
 - name: Backup einrichten
   ansible.builtin.include_tasks: backup.yml
   when: stack_backup_enabled | bool

@@ -100,3 +100,9 @@ stack_backup_keep_monthly: 12
 stack_backup_healthcheck_url: ""
 # Immich-Vorschaubilder und transkodierte Videos sichern? (lassen sich neu erzeugen)
 stack_backup_immich_thumbnails: false
+
+# --- Speicherplatz-Prüfung ---------------------------------------------------
+# Vor dem Download wird geprüft, ob genug Platz für die noch fehlenden Images da ist.
+stack_skip_disk_check: false
+# Puffer zusätzlich zu den Images (GB)
+stack_disk_reserve_gb: 3

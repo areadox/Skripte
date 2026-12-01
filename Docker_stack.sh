@@ -12,7 +12,8 @@
 # Für mehrere Server: siehe README.md.
 #
 #   sudo ./Docker_stack.sh            Installieren bzw. aktualisieren
-#   sudo ./Docker_stack.sh --setup    Einstellungen neu abfragen
+#   sudo ./Docker_stack.sh --web      Einrichtung im Browser (Web-Installer)
+#   sudo ./Docker_stack.sh --setup    Einstellungen im Terminal neu abfragen
 #   sudo ./Docker_stack.sh --check    Nur anzeigen, was geändert würde
 #   sudo ./Docker_stack.sh -h         Hilfe
 #
@@ -35,7 +36,7 @@ VENV="/opt/docker-stack-ansible"
 LOG_FILE="/var/log/docker_stack_setup.log"
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
-    sed -n '3,21p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,22p' "$0" | sed 's/^# \{0,1\}//'
     exit 0
 fi
 
@@ -142,7 +143,16 @@ run_setup() {
         echo "s3:... oder rest:... – im echten Betrieb NICHT auf derselben Platte!"
         ask repo "Backup-Ziel" "/var/backups/restic"
         echo
-        if ask_yn "Backup-Passwort automatisch erzeugen?" j; then
+        local existing_bpw=""
+        if [[ -f "$INVENTORY" ]]; then
+            existing_bpw=$(sed -n 's/^[[:space:]]*stack_backup_password:[[:space:]]*//p' "$INVENTORY" | sed 's/[[:space:]]\+#.*$//' | head -1)
+            existing_bpw=${existing_bpw#\'}; existing_bpw=${existing_bpw%\'}; existing_bpw=${existing_bpw//\'\'/\'}
+            existing_bpw=${existing_bpw#\"}; existing_bpw=${existing_bpw%\"}
+        fi
+        if [[ ${#existing_bpw} -ge 12 ]]; then
+            bpw="$existing_bpw"
+            log_info "Vorhandenes Backup-Passwort wird beibehalten (das Backup ist damit verschlüsselt)."
+        elif ask_yn "Backup-Passwort automatisch erzeugen?" j; then
             bpw=$(random_pw 32)
         else
             while [[ ${#bpw} -lt 12 ]]; do
@@ -187,7 +197,7 @@ run_setup() {
 
     echo
     log_success "Einstellungen gespeichert: $INVENTORY"
-    if [[ "$backup" == true ]]; then
+    if [[ "$backup" == true && "$bpw" != "${existing_bpw:-}" ]]; then
         echo
         echo -e "${YELLOW}=====================================================================${NC}"
         echo -e "${YELLOW} BACKUP-PASSWORT – JETZT NOTIEREN und außerhalb des Servers aufbewahren${NC}"
@@ -201,8 +211,22 @@ run_setup() {
     echo
 }
 
+web_mode=false
+web_port=8888
+if [[ "${1:-}" == "--web" ]]; then
+    web_mode=true
+    shift
+    if [[ "${1:-}" == "--port" ]]; then
+        [[ "${2:-}" =~ ^[0-9]+$ ]] || log_error "--port braucht eine Zahl"
+        web_port="$2"
+        shift 2
+    fi
+fi
+
 needs_setup=false
-if [[ "${1:-}" == "--setup" ]]; then
+if [[ "$web_mode" == true ]]; then
+    : # Einstellungen kommen aus dem Browser
+elif [[ "${1:-}" == "--setup" ]]; then
     shift
     needs_setup=true
 elif [[ ! -f "$INVENTORY" ]] || cmp -s "$INVENTORY" "$ANSIBLE_DIR/examples/local.yml"; then
@@ -235,6 +259,18 @@ fi
 
 log_info "Installiere/aktualisiere Ansible-Collections..."
 "$VENV/bin/ansible-galaxy" collection install -r "$ANSIBLE_DIR/requirements.yml" >/dev/null
+
+# --- Web-Installer -----------------------------------------------------------
+if [[ "$web_mode" == true ]]; then
+    command -v openssl >/dev/null || apt-get install -y -qq openssl >/dev/null
+    touch "$LOG_FILE" && chmod 600 "$LOG_FILE"
+    exec "$VENV/bin/python" "$SCRIPT_DIR/installer/web_installer.py" \
+        --ansible-dir "$ANSIBLE_DIR" \
+        --inventory "$INVENTORY" \
+        --playbook "$VENV/bin/ansible-playbook" \
+        --log "$LOG_FILE" \
+        --port "$web_port"
+fi
 
 # --- Playbook ausführen ------------------------------------------------------
 log_info "Starte Playbook (Log: $LOG_FILE) ..."
