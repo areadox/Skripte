@@ -39,6 +39,18 @@
       loop: "{{ _stack_dns_providers[stack_dns_provider].env if _stack_acme | bool else [] }}"
       no_log: true
 
+- name: Voraussetzungen für das zentrale Login prüfen
+  when: stack_enable_sso | bool
+  ansible.builtin.assert:
+    that:
+      - stack_domain | length > 0
+      - stack_dns_provider != 'internal'
+    fail_msg: >-
+      Das zentrale Login (stack_enable_sso) braucht eine Domain (stack_domain) mit
+      echtem Let's-Encrypt-Zertifikat, also einen DNS-Anbieter mit API
+      (stack_dns_provider nicht "internal"). Sonst vertrauen die Dienste dem Login nicht.
+    quiet: true
+
 - name: VPN-Einstellungen prüfen
   when: stack_enable_wg_easy | bool
   ansible.builtin.assert:

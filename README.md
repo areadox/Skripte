@@ -19,6 +19,8 @@ Richtet auf einem Debian- oder Ubuntu-Server per Ansible diese Dienste ein:
 | Automatische Sicherheitsupdates | Updates des Betriebssystems | – | – | an |
 | VPN (wg-easy) | Zugriff von unterwegs | `https://<IP>:51821` | `https://vpn.<domain>` | aus |
 | AdGuard Home | interner DNS mit Werbefilter | `http://<IP>:3000` | `https://dns.<domain>` | aus |
+| Zentrales Login (Authelia + LLDAP) | ein Firmenkonto mit Zwei-Faktor für alle Dienste | – | `https://login.<domain>`, `https://benutzer.<domain>` | aus |
+| Hilfeseite | Anleitung für die Mitarbeitenden, Kacheln in Heimdall | `http://<IP>:8082` | `https://hilfe.<domain>` | an |
 
 Dazu kommen:
 
@@ -38,6 +40,7 @@ Einzelne Dienste lassen sich ab- oder anschalten, z. B. mit `stack_enable_immich
 | **CPU** | 2 Kerne (empfohlen 4) | 4 Kerne (empfohlen 4 oder mehr) |
 | **RAM** | 4 GB (empfohlen 8 GB) | 8 GB (empfohlen 12–16 GB) |
 | **RAM für Betrieb und Sicherheit** | zusätzlich ca. 0,3 GB | zusätzlich ca. 0,3 GB |
+| **RAM für das zentrale Login** | zusätzlich ca. 0,1 GB | zusätzlich ca. 0,1 GB |
 | **Speicher für System und Images** | 25 GB | 45 GB |
 | **Speicher für Daten** | zusätzlich: Dokumente | zusätzlich: Dokumente, Fotos und Videos |
 
@@ -243,6 +246,46 @@ Sicherheitsupdates der Distribution werden täglich per `unattended-upgrades` ei
 AdGuard Home wird automatisch eingerichtet, mit dem Admin-Konto aus `.secrets`. Ist eine Domain gesetzt, zeigt `*.<domain>` intern automatisch auf den Server. Damit alle Geräte AdGuard nutzen, trägst du im **Router in den DHCP-Einstellungen die IP des Servers als DNS-Server** ein. VPN-Geräte nutzen AdGuard automatisch.
 
 > Fällt der Server aus, funktioniert die Namensauflösung im Netz nicht mehr. Trag im Router zusätzlich einen zweiten DNS-Server ein, z. B. den Router selbst, wenn das bei deinem Router möglich ist.
+
+### Zentrales Login (Authelia + LLDAP)
+
+Mit `stack_enable_sso: true` (oder im Web-Installer unter *Betrieb & Sicherheit*) bekommen alle Mitarbeitenden **ein Firmenkonto**. Damit melden sie sich bei allen Diensten an, mit Zwei-Faktor per Authenticator-App oder Passkey.
+
+**Voraussetzung:** Eine Domain mit Let's-Encrypt-Zertifikat (`stack_domain` und ein DNS-Anbieter mit API, also nicht `internal`). Sonst vertrauen die Dienste dem Login nicht.
+
+| Dienst | Anbindung | Wer darf rein |
+|---|---|---|
+| Immich, Paperless, Vaultwarden | eigener Knopf „Mit Firmenkonto anmelden“ (OIDC) | alle Benutzer |
+| Portainer, VPN-Oberfläche | eigener Knopf (OIDC) | nur Gruppe `admins` |
+| Heimdall | Anmeldung vor dem Öffnen (Forward-Auth) | alle Benutzer |
+| Uptime Kuma, AdGuard Home | Anmeldung vor dem Öffnen (Forward-Auth) | nur Gruppe `admins` |
+
+**Einrichtung nach der Installation:**
+
+1. Unter `https://login.<domain>` mit **`it-admin`** und dem Startpasswort anmelden. Das Passwort steht auf dem Zugangsdatenblatt bzw. als `SSO_ADMIN_PASSWORD` in `.secrets`. Danach Zwei-Faktor einrichten und das Passwort ändern.
+2. Unter `https://benutzer.<domain>` (Anmeldung als `it-admin`) die Mitarbeitenden anlegen. Alle kommen in die Gruppe **`benutzer`**, die IT zusätzlich in **`admins`**.
+3. Bei der ersten Anmeldung per Firmenkonto legen die Dienste das Konto automatisch an. Rechte innerhalb der Dienste vergibst du wie gewohnt in Paperless, Portainer usw.
+
+**Gut zu wissen:**
+
+- **Vaultwarden:** Das Master-Passwort bleibt nötig, weil es den Tresor verschlüsselt. Neue Benutzer lädst du weiterhin unter `/admin` ein.
+- **Portainer (Community Edition):** Neu angemeldete Benutzer haben zunächst keine Rechte. Ein Admin gibt sie unter *Users* frei.
+- **Notfall-Zugang:** Die lokalen Admin-Konten der Dienste bleiben erhalten (siehe Zugangsdatenblatt). Fällt das Login aus, sind Uptime Kuma, AdGuard und Heimdall gesperrt, weil sie hinter dem Login liegen. Dann `stack_enable_sso: false` setzen und das Playbook erneut ausführen, so ist der Zugriff wieder ohne Login möglich.
+- **Passwort-Reset** per Mail funktioniert nur mit eingerichtetem E-Mail-Versand. Ohne ihn landen die Reset-Mails in `/opt/docker_services/authelia/notification.txt`.
+- **Backup:** Die Benutzer- und Login-Datenbanken werden mitgesichert.
+
+### Hilfeseite
+
+Ist standardmäßig an und erreichbar unter `https://hilfe.<domain>`, ohne Domain unter `http://<IP>:8082`. Die Seite wird mit den echten Adressen des Servers erzeugt und erklärt den Mitarbeitenden:
+
+- die Anmeldung und das Einrichten von Zwei-Faktor
+- den Passwortmanager und die Bitwarden-Apps
+- Paperless, die Immich-App und das VPN
+- erste Hilfe bei Problemen
+
+Mit `stack_company_name` und `stack_help_contact` (oder im Web-Installer) trägst du Firmenname und Ansprechpartner ein. Die Seite enthält **keine Passwörter** und ist deshalb ohne Anmeldung erreichbar. So hilft sie auch, wenn das Login klemmt.
+
+In **Heimdall** legt das Playbook automatisch Kacheln für alle Dienste und die Hilfeseite an. Kacheln, die du selbst löschst oder änderst, werden nicht wieder angelegt.
 
 ### E-Mail-Versand
 

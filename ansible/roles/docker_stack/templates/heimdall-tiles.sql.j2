@@ -1,0 +1,23 @@
+-- {{ ansible_managed }}
+-- Legt fehlende Kacheln auf der Heimdall-Startseite an. Bereits vorhandene
+-- (auch vom Benutzer gelöschte) Kacheln werden nicht angefasst.
+{% set domain_mode = _stack_domain_mode | bool %}
+{% set colours = {'help': '#2f6fde', 'authelia': '#1f8a4c', 'paperless': '#17541f', 'vaultwarden': '#175ddc',
+                  'immich': '#4250af', 'portainer': '#13bef9', 'uptime_kuma': '#5cdd8b', 'wg_easy': '#88171a',
+                  'adguard': '#68bc71', 'lldap': '#6b7280'} %}
+BEGIN;
+{% for name in ['help', 'authelia', 'paperless', 'vaultwarden', 'immich', 'portainer', 'uptime_kuma', 'wg_easy', 'adguard', 'lldap'] %}
+{% set s = _stack_services | selectattr('name', 'equalto', name) | first %}
+{% if s.enabled | bool %}
+{% set url = ('https://' ~ s.subdomain ~ '.' ~ stack_domain) if domain_mode else (s.scheme ~ '://' ~ stack_host_ip ~ ':' ~ s.port) %}
+INSERT INTO items (title, colour, url, description, pinned, "order", type, user_id, created_at, updated_at)
+  SELECT '{{ s.title | replace("'", "''") }}', '{{ colours[name] }}', '{{ url }}', NULL, 1, {{ loop.index }}, 0, 0, datetime('now'), datetime('now')
+  WHERE NOT EXISTS (SELECT 1 FROM items WHERE url = '{{ url }}');
+{% endif %}
+{% endfor %}
+-- neue Kacheln der Startseite (Tag 0) zuordnen
+INSERT INTO item_tag (item_id, tag_id, created_at, updated_at)
+  SELECT id, 0, datetime('now'), datetime('now') FROM items
+  WHERE type = 0 AND deleted_at IS NULL AND id <> 0 AND id NOT IN (SELECT item_id FROM item_tag);
+COMMIT;
+SELECT total_changes();

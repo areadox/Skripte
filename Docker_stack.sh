@@ -153,6 +153,29 @@ run_setup() {
         log_warning "Denk an den DNS-Eintrag:  *.$domain  ->  $host_ip"
     fi
 
+    # --- Zentrales Login ---
+    local sso_lines="" sso_mail
+    if [[ -n "$domain" && "$provider" != "internal" ]]; then
+        echo
+        if ask_yn "Zentrales Login einrichten (ein Firmenkonto mit Zwei-Faktor für alle Dienste)?" n; then
+            sso_lines+="          stack_enable_sso: true"$'\n'
+            ask sso_mail "  E-Mail-Adresse des ersten Admin-Kontos (it-admin)" "it-admin@$domain"
+            sso_lines+="          stack_sso_admin_email: $(yq "$sso_mail")"$'\n'
+        fi
+    fi
+
+    # --- Hilfeseite ---
+    local help_lines="" company contact
+    echo
+    if ask_yn "Hilfeseite für die Mitarbeitenden einrichten (mit Kacheln in Heimdall)?" j; then
+        ask company "  Firmenname (optional)" ""
+        ask contact "  Ansprechpartner bei Problemen, z.B. 'Max Muster, Tel. 0123/456' (optional)" ""
+        [[ -n "$company" ]] && help_lines+="          stack_company_name: $(yq "$company")"$'\n'
+        [[ -n "$contact" ]] && help_lines+="          stack_help_contact: $(yq "$contact")"$'\n'
+    else
+        help_lines+="          stack_enable_help: false"$'\n'
+    fi
+
     # --- E-Mail-Versand ---
     local smtp_lines="" smtp_host smtp_port smtp_sec smtp_user smtp_pw="" smtp_from notify sec_choice
     echo
@@ -225,6 +248,8 @@ run_setup() {
         [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]] && echo "          stack_docker_users: [$(yq "$SUDO_USER")]"
         printf '%s' "$enable_lines"
         printf '%s' "$smtp_lines"
+        printf '%s' "$sso_lines"
+        printf '%s' "$help_lines"
         if [[ -n "$domain" ]]; then
             echo "          stack_domain: $(yq "$domain")"
             echo "          stack_dns_provider: $provider"

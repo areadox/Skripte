@@ -1,0 +1,247 @@
+---
+# Zentrales Login, Teil 2 (nach dem Start der Container):
+# Gruppen und erstes Admin-Konto in LLDAP anlegen, Portainer und Immich
+# über ihre API an das Login anbinden. Die übrigen Dienste werden über
+# Umgebungsvariablen in der Compose-Datei angebunden.
+
+# ---------------------------------------------------------------- LLDAP
+- name: Auf LLDAP warten
+  ansible.builtin.uri:
+    url: http://127.0.0.1:17170/
+  register: _stack_lldap_up
+  until: _stack_lldap_up.status == 200
+  retries: 30
+  delay: 3
+
+- name: Bei LLDAP anmelden
+  ansible.builtin.uri:
+    url: http://127.0.0.1:17170/auth/simple/login
+    method: POST
+    body_format: json
+    body: { username: admin, password: "{{ stack_secrets.LLDAP_ADMIN_PASSWORD }}" }
+  register: _stack_lldap_login
+  no_log: true
+
+- name: Vorhandene Gruppen und Benutzer lesen
+  ansible.builtin.uri:
+    url: http://127.0.0.1:17170/api/graphql
+    method: POST
+    headers: { Authorization: "Bearer {{ _stack_lldap_login.json.token }}" }
+    body_format: json
+    body: { query: "{ groups { id displayName } users { id } }" }
+  register: _stack_lldap_state
+  no_log: true
+
+- name: Gruppen "admins" und "benutzer" anlegen
+  ansible.builtin.uri:
+    url: http://127.0.0.1:17170/api/graphql
+    method: POST
+    headers: { Authorization: "Bearer {{ _stack_lldap_login.json.token }}" }
+    body_format: json
+    body:
+      query: "mutation($n: String!) { createGroup(name: $n) { id } }"
+      variables: { n: "{{ item }}" }
+  loop: [admins, benutzer]
+  when: item not in (_stack_lldap_state.json.data.groups | map(attribute='displayName') | list)
+  changed_when: true
+  no_log: true
+
+- name: Erstes Admin-Konto anlegen
+  when: stack_sso_admin_user not in (_stack_lldap_state.json.data.users | map(attribute='id') | list)
+  block:
+    - name: Gruppen-IDs lesen
+      ansible.builtin.uri:
+        url: http://127.0.0.1:17170/api/graphql
+        method: POST
+        headers: { Authorization: "Bearer {{ _stack_lldap_login.json.token }}" }
+        body_format: json
+        body: { query: "{ groups { id displayName } }" }
+      register: _stack_lldap_groups
+      no_log: true
+
+    - name: Benutzer anlegen
+      ansible.builtin.uri:
+        url: http://127.0.0.1:17170/api/graphql
+        method: POST
+        headers: { Authorization: "Bearer {{ _stack_lldap_login.json.token }}" }
+        body_format: json
+        body:
+          query: "mutation($u: CreateUserInput!) { createUser(user: $u) { id } }"
+          variables:
+            u: { id: "{{ stack_sso_admin_user }}", email: "{{ _stack_sso_admin_email }}", displayName: "{{ stack_sso_admin_name }}" }
+      changed_when: true
+      no_log: true
+
+    - name: Admin-Konto den Gruppen zuordnen (admins, benutzer, LLDAP-Verwaltung)
+      ansible.builtin.uri:
+        url: http://127.0.0.1:17170/api/graphql
+        method: POST
+        headers: { Authorization: "Bearer {{ _stack_lldap_login.json.token }}" }
+        body_format: json
+        body:
+          query: "mutation($u: String!, $g: Int!) { addUserToGroup(userId: $u, groupId: $g) { ok } }"
+          variables:
+            u: "{{ stack_sso_admin_user }}"
+            g: "{{ (_stack_lldap_groups.json.data.groups | selectattr('displayName', 'equalto', item) | first).id | int }}"
+      loop: [admins, benutzer, lldap_admin]
+      changed_when: true
+      no_log: true
+
+    - name: Startpasswort setzen
+      ansible.builtin.command:
+        argv:
+          - docker
+          - exec
+          - lldap
+          - /app/lldap_set_password
+          - --base-url
+          - http://localhost:17170
+          - --admin-username
+          - admin
+          - --admin-password
+          - "{{ stack_secrets.LLDAP_ADMIN_PASSWORD }}"
+          - --username
+          - "{{ stack_sso_admin_user }}"
+          - --password
+          - "{{ stack_secrets.SSO_ADMIN_PASSWORD }}"
+      changed_when: true
+      no_log: true
+
+# ------------------------------------------------------------ Portainer
+- name: Portainer an das Login anbinden
+  when: stack_enable_portainer | bool
+  block:
+    - name: Bei Portainer anmelden
+      ansible.builtin.uri:
+        url: https://127.0.0.1:9443/api/auth
+        method: POST
+        validate_certs: false
+        body_format: json
+        body: { Username: admin, Password: "{{ stack_secrets.PORTAINER_PASSWORD }}" }
+      register: _stack_portainer_login
+      until: _stack_portainer_login.status == 200
+      retries: 10
+      delay: 3
+      failed_when: false
+      no_log: true
+
+    - name: Hinweis, falls das Portainer-Passwort geändert wurde
+      ansible.builtin.debug:
+        msg: >-
+          Portainer: Anmeldung mit dem Passwort aus .secrets nicht möglich (wurde es geändert?).
+          Zentrales Login bitte in Portainer unter Settings → Authentication → OAuth selbst eintragen.
+      when: _stack_portainer_login.status != 200
+
+    - name: Aktuelle Portainer-Einstellungen lesen
+      ansible.builtin.uri:
+        url: https://127.0.0.1:9443/api/settings
+        validate_certs: false
+        headers: { Authorization: "Bearer {{ _stack_portainer_login.json.jwt }}" }
+      register: _stack_portainer_settings
+      when: _stack_portainer_login.status == 200
+      no_log: true
+
+    - name: OAuth in Portainer einrichten
+      ansible.builtin.uri:
+        url: https://127.0.0.1:9443/api/settings
+        method: PUT
+        validate_certs: false
+        headers: { Authorization: "Bearer {{ _stack_portainer_login.json.jwt }}" }
+        body_format: json
+        body:
+          AuthenticationMethod: 3
+          OAuthSettings:
+            ClientID: portainer
+            ClientSecret: "{{ stack_secrets.OIDC_SECRET_PORTAINER }}"
+            AuthorizationURI: "{{ _stack_sso_url }}/api/oidc/authorization"
+            AccessTokenURI: "{{ _stack_sso_url }}/api/oidc/token"
+            ResourceURI: "{{ _stack_sso_url }}/api/oidc/userinfo"
+            RedirectURI: "https://{{ stack_subdomain_portainer }}.{{ stack_domain }}"
+            LogoutURI: "{{ _stack_sso_url }}/logout"
+            UserIdentifier: preferred_username
+            Scopes: openid profile groups email
+            OAuthAutoCreateUsers: true
+            DefaultTeamID: 0
+            SSO: true
+            AuthStyle: 1
+      when:
+        - _stack_portainer_login.status == 200
+        - (_stack_portainer_settings.json.AuthenticationMethod != 3)
+          or (_stack_portainer_settings.json.OAuthSettings.AuthorizationURI != _stack_sso_url ~ '/api/oidc/authorization')
+      changed_when: true
+      no_log: true
+
+# --------------------------------------------------------------- Immich
+- name: Immich an das Login anbinden
+  when: stack_enable_immich | bool
+  block:
+    - name: Ist Immich schon eingerichtet?
+      ansible.builtin.uri:
+        url: http://127.0.0.1:2283/api/server/config
+      register: _stack_immich_server
+      until: _stack_immich_server.status == 200
+      retries: 20
+      delay: 5
+
+    - name: Admin-Konto in Immich anlegen (Notfall-Zugang)
+      ansible.builtin.uri:
+        url: http://127.0.0.1:2283/api/auth/admin-sign-up
+        method: POST
+        body_format: json
+        body:
+          email: "{{ _stack_sso_admin_email }}"
+          password: "{{ stack_secrets.IMMICH_ADMIN_PASSWORD }}"
+          name: "{{ stack_sso_admin_name }}"
+        status_code: [200, 201]
+      when: not (_stack_immich_server.json.isInitialized | bool)
+      changed_when: true
+      no_log: true
+
+    - name: Bei Immich anmelden
+      ansible.builtin.uri:
+        url: http://127.0.0.1:2283/api/auth/login
+        method: POST
+        body_format: json
+        body: { email: "{{ _stack_sso_admin_email }}", password: "{{ stack_secrets.IMMICH_ADMIN_PASSWORD }}" }
+        status_code: [200, 201]
+      register: _stack_immich_login
+      failed_when: false
+      no_log: true
+
+    - name: Hinweis, falls Immich schon vorher eingerichtet wurde
+      ansible.builtin.debug:
+        msg: >-
+          Immich: Das Admin-Konto wurde schon vorher von Hand angelegt. Zentrales Login bitte in Immich
+          unter Verwaltung → Einstellungen → OAuth selbst eintragen: Issuer {{ _stack_sso_url }},
+          Client-ID immich, Secret OIDC_SECRET_IMMICH aus .secrets.
+      when: _stack_immich_login.status not in [200, 201]
+
+    - name: Immich-Einstellungen lesen
+      ansible.builtin.uri:
+        url: http://127.0.0.1:2283/api/system-config
+        headers: { Authorization: "Bearer {{ _stack_immich_login.json.accessToken }}" }
+      register: _stack_immich_config
+      when: _stack_immich_login.status in [200, 201]
+      no_log: true
+
+    - name: OAuth in Immich einrichten
+      vars:
+        _oauth_wanted:
+          enabled: true
+          issuerUrl: "{{ _stack_sso_url }}"
+          clientId: immich
+          clientSecret: "{{ stack_secrets.OIDC_SECRET_IMMICH }}"
+          scope: openid email profile
+          buttonText: Mit Firmenkonto anmelden
+          autoRegister: true
+      ansible.builtin.uri:
+        url: http://127.0.0.1:2283/api/system-config
+        method: PUT
+        headers: { Authorization: "Bearer {{ _stack_immich_login.json.accessToken }}" }
+        body_format: json
+        body: "{{ _stack_immich_config.json | combine({'oauth': _stack_immich_config.json.oauth | combine(_oauth_wanted)}) }}"
+      when:
+        - _stack_immich_login.status in [200, 201]
+        - (_stack_immich_config.json.oauth | combine(_oauth_wanted)) != _stack_immich_config.json.oauth
+      changed_when: true
+      no_log: true

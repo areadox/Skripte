@@ -27,6 +27,8 @@ stack_enable_diun: true             # meldet neue Image-Versionen (installiert n
 stack_enable_wg_easy: false         # VPN – braucht stack_vpn_host + Portfreigabe am Router
 stack_enable_adguard: false         # interner DNS + Werbefilter
 stack_enable_auto_updates: true     # automatische Sicherheitsupdates des Betriebssystems
+stack_enable_sso: false             # zentrales Login (Authelia + LLDAP) – braucht Domain mit Let's Encrypt
+stack_enable_help: true             # Hilfeseite für die Mitarbeitenden (+ Kacheln in Heimdall)
 
 # --- Feste Versionen ---------------------------------------------------------
 # Updates: Version hier (oder im Inventory) hochsetzen, Release-Notes lesen,
@@ -43,6 +45,8 @@ stack_version_uptime_kuma: "2.5.13"
 stack_version_diun: "4.34.0"
 stack_version_wg_easy: "15.5.0"
 stack_version_adguard: "v1.0.0"
+stack_version_authelia: "4.39.28"
+stack_version_lldap: "v0.6.3"
 
 # --- Paperless -----------------------------------------------------------------
 stack_paperless_ocr_language: deu+eng
@@ -56,6 +60,7 @@ stack_port_heimdall: 8081
 stack_port_uptime_kuma: 3001
 stack_port_wg_easy: 51821           # Web-Oberfläche (HTTPS über Caddy)
 stack_port_adguard: 3000
+stack_port_help: 8082
 
 # --- Internes HTTPS mit Domain -------------------------------------------------
 # Leer lassen = Zugriff über IP + Ports (Vaultwarden mit selbstsigniertem Zertifikat).
@@ -92,6 +97,9 @@ stack_subdomain_heimdall: start
 stack_subdomain_uptime_kuma: status
 stack_subdomain_wg_easy: vpn
 stack_subdomain_adguard: dns
+stack_subdomain_authelia: login
+stack_subdomain_lldap: benutzer
+stack_subdomain_help: hilfe
 
 # --- Backup (restic) ---------------------------------------------------------
 stack_backup_enabled: true
@@ -157,3 +165,18 @@ stack_vpn_dns: ""
 # Docker-Pakete sind bewusst ausgenommen (nur Sicherheitsupdates der Distribution).
 stack_auto_updates_reboot: false    # bei Bedarf automatisch neu starten?
 stack_auto_updates_reboot_time: "04:00"
+
+# --- Zentrales Login (Authelia + LLDAP) ------------------------------------------
+# Voraussetzung: stack_domain gesetzt und stack_dns_provider nicht "internal"
+# (die Dienste müssen dem Zertifikat des Logins vertrauen).
+# Erstes Admin-Konto im Login (Passwort wird erzeugt, siehe .secrets):
+stack_sso_admin_user: it-admin
+stack_sso_admin_email: ""           # leer = it-admin@<domain>
+stack_sso_admin_name: IT-Administration
+# Zwei-Faktor-Anmeldung für alle Dienste verlangen (sonst nur Passwort)
+stack_sso_two_factor: true
+
+# --- Hilfeseite ----------------------------------------------------------------
+# Wird auf der Hilfeseite als Ansprechpartner angezeigt (Name, Telefon, E-Mail)
+stack_help_contact: ""
+stack_company_name: ""

@@ -1,0 +1,5 @@
+---
+- name: Authelia neu starten
+  ansible.builtin.command:
+    cmd: docker restart authelia
+  changed_when: true

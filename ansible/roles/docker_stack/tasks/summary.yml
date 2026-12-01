@@ -23,7 +23,7 @@
         {%- else -%}
           {%- set url = s.scheme ~ '://' ~ stack_host_ip ~ ':' ~ s.port -%}
         {%- endif -%}
-        {%- set _ = out.append('  ' ~ (s.title ~ ':').ljust(16) ~ url ~ ((s.hint | length > 0) | ternary('   (' ~ s.hint ~ ')', ''))) -%}
+        {%- set _ = out.append('  ' ~ (s.title ~ ':').ljust(21) ~ url ~ ((s.hint | length > 0) | ternary('   (' ~ s.hint ~ ')', ''))) -%}
       {%- endfor -%}
       {{ out }}
     _stack_https_hint: >-
@@ -43,6 +43,14 @@
       {%- if stack_enable_wg_easy | bool -%}
         {%- set _ = out.extend(['', 'VPN: Am Router UDP-Port ' ~ stack_vpn_port ~ ' auf ' ~ stack_host_ip
             ~ ' weiterleiten. Geräte in der VPN-Oberfläche anlegen (QR-Code für die WireGuard-App).']) -%}
+      {%- endif -%}
+      {%- if _stack_sso | bool -%}
+        {%- set _ = out.extend(['', 'Zentrales Login: ' ~ _stack_sso_url ~ ' – Benutzer ' ~ stack_sso_admin_user
+            ~ ' (Startpasswort SSO_ADMIN_PASSWORD in .secrets). Zwei-Faktor einrichten, dann Mitarbeitende unter https://'
+            ~ stack_subdomain_lldap ~ '.' ~ stack_domain ~ ' anlegen (Gruppe benutzer, IT zusätzlich admins).']) -%}
+      {%- endif -%}
+      {%- if stack_enable_sso | bool and not (_stack_sso | bool) -%}
+        {%- set _ = out.extend(['', 'Zentrales Login ist NICHT aktiv: braucht stack_domain und einen DNS-Anbieter mit API.']) -%}
       {%- endif -%}
       {%- if stack_enable_adguard | bool -%}
         {%- set _ = out.extend(['', 'DNS: Im Router (DHCP) ' ~ stack_host_ip

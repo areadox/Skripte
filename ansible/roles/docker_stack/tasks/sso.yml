@@ -1,0 +1,94 @@
+---
+# Zentrales Login, Teil 1 (vor dem Start der Container):
+# Schlüssel, Client-Geheimnisse und Konfiguration von Authelia.
+
+- name: Verzeichnisse für Authelia und LLDAP anlegen
+  ansible.builtin.file:
+    path: "{{ stack_dir }}/{{ item }}"
+    state: directory
+    mode: "0700"
+  loop: [authelia, lldap]
+
+- name: Signaturschlüssel für das Login erzeugen (einmalig)
+  ansible.builtin.command:
+    cmd: openssl genrsa -out {{ stack_dir }}/authelia/oidc-issuer.key 4096
+    creates: "{{ stack_dir }}/authelia/oidc-issuer.key"
+
+- name: Signaturschlüssel lesen
+  ansible.builtin.slurp:
+    src: "{{ stack_dir }}/authelia/oidc-issuer.key"
+  register: _stack_oidc_key_raw
+  no_log: true
+
+# Authelia speichert Client-Geheimnisse nur als Hash. Die Hashes werden mit
+# Authelia selbst erzeugt und zwischengespeichert (neu nur, wenn sich ein
+# Geheimnis ändert).
+- name: Zwischengespeicherte Client-Hashes suchen
+  ansible.builtin.stat:
+    path: "{{ stack_dir }}/authelia/.client-digests.json"
+  register: _stack_digest_file
+
+- name: Zwischengespeicherte Client-Hashes lesen
+  ansible.builtin.slurp:
+    src: "{{ stack_dir }}/authelia/.client-digests.json"
+  register: _stack_digest_raw
+  when: _stack_digest_file.stat.exists
+
+- name: Zwischengespeicherte Client-Hashes auswerten
+  ansible.builtin.set_fact:
+    _stack_digest_cache: "{{ (_stack_digest_raw.content | b64decode | from_json) if _stack_digest_file.stat.exists else {} }}"
+
+- name: Fehlende Client-Hashes mit Authelia erzeugen
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - authelia/authelia:{{ stack_version_authelia }}
+      - authelia
+      - crypto
+      - hash
+      - generate
+      - pbkdf2
+      - --variant
+      - sha512
+      - --password
+      - "{{ stack_secrets[item.secret_name] }}"
+  loop: "{{ _stack_oidc_clients }}"
+  loop_control:
+    label: "{{ item.id }}"
+  when:
+    - item.enabled | bool
+    - (_stack_digest_cache[item.id].sha | default('')) != (stack_secrets[item.secret_name] | hash('sha256'))
+  register: _stack_digest_new
+  changed_when: true
+  no_log: true
+
+- name: Client-Hashes zusammenführen
+  ansible.builtin.set_fact:
+    _stack_digest_cache: >-
+      {{ _stack_digest_cache | combine({
+           item.item.id: {
+             'sha': stack_secrets[item.item.secret_name] | hash('sha256'),
+             'digest': item.stdout | regex_search('\$pbkdf2-sha512\$\S+')
+           }
+         }) }}
+  loop: "{{ _stack_digest_new.results | default([]) | rejectattr('skipped', 'defined') | list }}"
+  no_log: true
+
+- name: Client-Hashes speichern
+  ansible.builtin.copy:
+    content: "{{ _stack_digest_cache | to_nice_json }}"
+    dest: "{{ stack_dir }}/authelia/.client-digests.json"
+    mode: "0600"
+  no_log: true
+
+- name: Authelia-Konfiguration schreiben
+  ansible.builtin.template:
+    src: authelia-configuration.yml.j2
+    dest: "{{ stack_dir }}/authelia/configuration.yml"
+    mode: "0600"
+  vars:
+    _stack_oidc_key: "{{ _stack_oidc_key_raw.content | b64decode | trim }}"
+  notify: Authelia neu starten
+  no_log: true

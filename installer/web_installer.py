@@ -58,6 +58,10 @@ SERVICES = [
      "vpn", 51821, "https", "ops", False),
     ("adguard", "AdGuard Home", "Interner DNS-Server mit Werbefilter – im Router als DNS eintragen",
      "dns", 3000, "http", "ops", False),
+    ("sso", "Zentrales Login", "Ein Firmenkonto mit Zwei-Faktor für alle Dienste (braucht Domain mit Let's Encrypt)",
+     None, None, None, "ops", False),
+    ("help", "Hilfeseite", "Anleitung für die Mitarbeitenden, mit Kacheln in Heimdall",
+     "hilfe", 8082, "http", "ops", True),
 ]
 SERVICE_DEFAULT = {sv[0]: sv[7] for sv in SERVICES}
 
@@ -82,6 +86,7 @@ MANAGED_KEYS = {
     "stack_backup_password", "stack_backup_healthcheck_url", "stack_vpn_host",
     "stack_smtp_host", "stack_smtp_port", "stack_smtp_security", "stack_smtp_username",
     "stack_smtp_password", "stack_smtp_from", "stack_notify_email",
+    "stack_sso_admin_email", "stack_company_name", "stack_help_contact",
 } | {f"stack_enable_{sv[0]}" for sv in SERVICES}
 
 RE_HOST = re.compile(r"^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
@@ -197,6 +202,9 @@ def current_settings():
         "smtp_from": hv.get("stack_smtp_from", ""),
         "notify_email": hv.get("stack_notify_email", ""),
         "backup_healthcheck_url": hv.get("stack_backup_healthcheck_url", ""),
+        "sso_admin_email": hv.get("stack_sso_admin_email", ""),
+        "company_name": hv.get("stack_company_name", ""),
+        "help_contact": hv.get("stack_help_contact", ""),
         "domain": hv.get("stack_domain", ""),
         "dns_provider": hv.get("stack_dns_provider", "cloudflare") if hv.get("stack_domain") else "cloudflare",
         "dns_credentials_saved": sorted(k for k, v in creds.items() if v),
@@ -286,6 +294,19 @@ def validate(data):
             errors["acme_email"] = "Ungültige E-Mail-Adresse."
         s["acme_email"] = email
 
+    # Zentrales Login
+    if s["services"].get("sso"):
+        if not domain:
+            errors["sso"] = "Das zentrale Login braucht eine Domain (Abschnitt 4)."
+        elif data.get("dns_provider") == "internal":
+            errors["sso"] = ("Das zentrale Login braucht ein echtes Zertifikat – bitte einen DNS-Anbieter "
+                             "statt „Eigene CA“ wählen.")
+    s["sso_admin_email"] = str(data.get("sso_admin_email", "")).strip()
+    if s["sso_admin_email"] and not RE_EMAIL.match(s["sso_admin_email"]):
+        errors["sso_admin_email"] = "Ungültige E-Mail-Adresse."
+    s["company_name"] = str(data.get("company_name", "")).strip()[:80]
+    s["help_contact"] = str(data.get("help_contact", "")).strip()[:500]
+
     s["backup_enabled"] = bool(data.get("backup_enabled"))
     if s["backup_enabled"]:
         repo = str(data.get("backup_repository", "")).strip()
@@ -341,6 +362,9 @@ def save_inventory(s):
             hv[f"stack_enable_{name}"] = enabled
     if s["services"].get("wg_easy"):
         hv["stack_vpn_host"] = s["vpn_host"]
+    for key in ("sso_admin_email", "company_name", "help_contact"):
+        if s.get(key):
+            hv[f"stack_{key}"] = s[key]
     if s.get("smtp_host"):
         for key in ("smtp_host", "smtp_port", "smtp_security", "smtp_username", "smtp_password",
                     "smtp_from", "notify_email"):
@@ -424,17 +448,30 @@ def result_info():
             continue
         url = f"https://{sub}.{s['domain']}" if s.get("domain") else f"{scheme}://{s['host_ip']}:{port}"
         urls.append({"name": name, "title": title, "url": url})
+    if s.get("services", {}).get("sso") and s.get("domain"):
+        urls.insert(0, {"name": "authelia", "title": "Mein Konto (Login)",
+                        "url": f"https://login.{s['domain']}"})
+        urls.append({"name": "lldap", "title": "Benutzerverwaltung", "url": f"https://benutzer.{s['domain']}"})
     creds = []
     if s.get("services", {}).get("portainer"):
-        creds.append({"service": "portainer", "label": "Portainer (Benutzer admin)", "value": sec.get("PORTAINER_PASSWORD", "")})
+        creds.append({"service": "portainer", "user": "admin", "label": "Portainer (Benutzer admin)", "value": sec.get("PORTAINER_PASSWORD", "")})
     if s.get("services", {}).get("paperless"):
-        creds.append({"service": "paperless", "label": "Paperless (Benutzer admin)", "value": sec.get("PAPERLESS_ADMIN_PASSWORD", "")})
+        creds.append({"service": "paperless", "user": "admin", "label": "Paperless (Benutzer admin)", "value": sec.get("PAPERLESS_ADMIN_PASSWORD", "")})
     if s.get("services", {}).get("vaultwarden"):
-        creds.append({"service": "vaultwarden", "label": "Vaultwarden Admin-Token (/admin)", "value": sec.get("VAULTWARDEN_ADMIN_TOKEN", "")})
+        creds.append({"service": "vaultwarden", "user": "", "label": "Vaultwarden Admin-Token (/admin)", "value": sec.get("VAULTWARDEN_ADMIN_TOKEN", "")})
     if s.get("services", {}).get("wg_easy"):
-        creds.append({"service": "wg_easy", "label": "VPN-Oberfläche (Benutzer admin)", "value": sec.get("WG_EASY_PASSWORD", "")})
+        creds.append({"service": "wg_easy", "user": "admin", "label": "VPN-Oberfläche (Benutzer admin)", "value": sec.get("WG_EASY_PASSWORD", "")})
     if s.get("services", {}).get("adguard"):
-        creds.append({"service": "adguard", "label": "AdGuard Home (Benutzer admin)", "value": sec.get("ADGUARD_PASSWORD", "")})
+        creds.append({"service": "adguard", "user": "admin", "label": "AdGuard Home (Benutzer admin)", "value": sec.get("ADGUARD_PASSWORD", "")})
+    if s.get("services", {}).get("sso"):
+        admin_mail = s.get("sso_admin_email") or f"it-admin@{s.get('domain')}"
+        creds.insert(0, {"service": "authelia", "user": "it-admin", "label": "Firmen-Login: it-admin (Startpasswort)",
+                         "value": sec.get("SSO_ADMIN_PASSWORD", "")})
+        creds.append({"service": "lldap", "user": "admin", "label": "Benutzerverwaltung (Benutzer admin, Notfall)",
+                      "value": sec.get("LLDAP_ADMIN_PASSWORD", "")})
+        if s.get("services", {}).get("immich"):
+            creds.append({"service": "immich", "user": admin_mail, "label": f"Immich Notfall-Admin ({admin_mail})",
+                          "value": sec.get("IMMICH_ADMIN_PASSWORD", "")})
     hints = []
     if s.get("domain") and s.get("dns_provider") != "internal":
         hints.append(f"DNS-Eintrag nötig: *.{s['domain']} → {s['host_ip']}")
@@ -452,6 +489,10 @@ def result_info():
                      "VPN-Oberfläche anlegen und per QR-Code in der WireGuard-App einrichten.")
     if s.get("services", {}).get("adguard"):
         hints.append(f"DNS: Im Router (DHCP-Einstellungen) {s.get('host_ip')} als DNS-Server eintragen.")
+    if s.get("services", {}).get("sso"):
+        hints.append("Zentrales Login: Mit it-admin und dem Startpasswort anmelden, Zwei-Faktor einrichten und "
+                     "Passwort ändern. Mitarbeitende in der Benutzerverwaltung anlegen (Gruppe „benutzer“, "
+                     "IT zusätzlich „admins“). Die lokalen Admin-Konten bleiben als Notfall-Zugang erhalten.")
     if s.get("services", {}).get("diun") and not (s.get("smtp_host") and s.get("notify_email")):
         hints.append("Diun: Ohne E-Mail-Einstellungen stehen neue Versionen nur im Log (docker logs diun).")
     return {

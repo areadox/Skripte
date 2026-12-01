@@ -1,6 +1,12 @@
 # {{ ansible_managed }}
 {% macro proxy(s) -%}
-{% if s.upstream_insecure %}
+{% if _stack_sso | bool and s.sso == 'forward' %}
+import login
+	{% endif %}
+{% if s.name == 'help' %}
+root * /srv/hilfe
+	file_server
+{%- elif s.upstream_insecure %}
 reverse_proxy {{ s.upstream }} {
 		transport http {
 			tls_insecure_skip_verify
@@ -31,11 +37,29 @@ https://{{ stack_host_ip }}:{{ stack_port_wg_easy }} {
 	reverse_proxy wg-easy:51821
 }
 {% endif %}
+{% if stack_enable_help | bool %}
+
+# Hilfeseite für die Mitarbeitenden
+http://{{ stack_host_ip }}:{{ stack_port_help }} {
+	root * /srv/hilfe
+	file_server
+}
+{% endif %}
 {% elif _stack_acme | bool %}
 # Domain mit Let's-Encrypt-Wildcard-Zertifikat per DNS-Challenge ({{ stack_dns_provider }})
 {% if stack_acme_email | length > 0 %}
 {
 	email {{ stack_acme_email }}
+}
+{% endif %}
+{% if _stack_sso | bool %}
+
+# Zugriff nur nach Anmeldung am zentralen Login (für Dienste ohne eigenes SSO)
+(login) {
+	forward_auth authelia:9091 {
+		uri /api/authz/forward-auth
+		copy_headers Remote-User Remote-Groups Remote-Email Remote-Name
+	}
 }
 {% endif %}
 

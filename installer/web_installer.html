@@ -80,9 +80,12 @@
     #sheet table { width: 100%; border-collapse: collapse; }
     #sheet td { border: 0.75pt solid #999; padding: 1mm 2.2mm; color: #000; vertical-align: top; }
     #sheet td:first-child { width: 30%; color: #000; }
-    #sheet table.svc td:first-child { width: 16%; }
-    #sheet table.svc td:nth-child(2) { width: 36%; white-space: nowrap; }
-    #sheet table.svc td:nth-child(2) .mono { font-size: 9pt; word-break: normal; }
+    #sheet table.svc td { padding: .8mm 2mm; }
+    #sheet table.svc td:first-child { width: 17%; font-size: 9pt; }
+    #sheet table.svc td:nth-child(2) { width: 31%; white-space: nowrap; }
+    #sheet table.svc td:nth-child(2) .mono { font-size: 8.5pt; word-break: normal; letter-spacing: 0; }
+    #sheet table.svc td:nth-child(3) { font-size: 8.5pt; }
+    #sheet table.svc .pw { font-size: 9pt; }
     #sheet .fill { border-bottom: .75pt solid #666; height: 5mm; margin-top: 1mm; }
     #sheet .mono { font-family: "DejaVu Sans Mono", Consolas, "Courier New", monospace; font-size: 9.5pt;
                    letter-spacing: .3pt; word-break: break-all; background: none; padding: 0; }
@@ -122,6 +125,20 @@
     <section class="card">
       <h2>3. Betrieb &amp; Sicherheit</h2>
       <div id="services_ops"></div>
+      <div id="sso_options" class="hidden">
+        <label class="field" for="sso_admin_email">E-Mail-Adresse des ersten Admin-Kontos (it-admin)</label>
+        <input type="email" id="sso_admin_email" placeholder="leer = it-admin@&lt;Domain&gt;">
+        <p class="hint">Weitere Mitarbeitende legst du nach der Installation in der Benutzerverwaltung an.
+          Die bisherigen Admin-Konten der Dienste bleiben als Notfall-Zugang erhalten.</p>
+        <div class="error" data-err="sso_admin_email"></div>
+      </div>
+      <div class="error" data-err="sso"></div>
+      <div id="help_options" class="hidden">
+        <label class="field" for="company_name">Firmenname <span class="hint">(für Hilfeseite und Zwei-Faktor-App)</span></label>
+        <input type="text" id="company_name" placeholder="z.B. Muster GmbH">
+        <label class="field" for="help_contact">Ansprechpartner bei Problemen</label>
+        <textarea id="help_contact" rows="3" style="width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--text);font:inherit" placeholder="Name&#10;Telefon&#10;E-Mail"></textarea>
+      </div>
       <div id="vpn_options" class="hidden">
         <label class="field" for="vpn_host">Öffentliche Adresse des Servers (für das VPN)</label>
         <input type="text" id="vpn_host" placeholder="z.B. firma.dyndns.org oder feste IP">
@@ -333,8 +350,13 @@ function buildForm() {
     $(x.group === "ops" ? "services_ops" : "services").appendChild(el("label", {class: "check"}, [cb, el("span", {}, [
       document.createTextNode(x.title), el("small", {text: x.desc})])]));
     if (x.name === "wg_easy") $("services_ops").appendChild($("vpn_options"));
+    if (x.name === "sso") { $("services_ops").appendChild($("sso_options")); $("services_ops").appendChild(document.querySelector("[data-err=sso]")); }
+    if (x.name === "help") $("services_ops").appendChild($("help_options"));
   }
   $("vpn_host").value = s.vpn_host || "";
+  $("sso_admin_email").value = s.sso_admin_email || "";
+  $("company_name").value = s.company_name || "";
+  $("help_contact").value = s.help_contact || "";
 
   $("smtp_host").value = s.smtp_host || "";
   $("smtp_host").addEventListener("input", updateSmtp);
@@ -400,6 +422,8 @@ function updateDomain() {
 
 function updateOps() {
   show("vpn_options", $("svc_wg_easy").checked);
+  show("sso_options", $("svc_sso").checked);
+  show("help_options", $("svc_help").checked);
 }
 
 function updateSmtp() {
@@ -449,6 +473,9 @@ function collect() {
     backup_password: $("backup_password").value,
     backup_healthcheck_url: $("backup_healthcheck_url").value,
     vpn_host: $("vpn_host").value,
+    sso_admin_email: $("sso_admin_email").value,
+    company_name: $("company_name").value,
+    help_contact: $("help_contact").value,
     smtp_host: $("smtp_host").value,
     smtp_port: $("smtp_port").value,
     smtp_security: $("smtp_security").value,
@@ -570,7 +597,7 @@ function scheduleText(cal) {
 }
 
 // Auf dem Ausdruck nur die dauerhaft wichtigen Hinweise
-function sheetHint(h) { return !/^(Immich|Uptime Kuma|Diun):/.test(h); }
+function sheetHint(h) { return !/^(Immich|Uptime Kuma|Diun|Zentrales Login):/.test(h); }
 
 function buildSheet(res) {
   const m = res.sheet, sh = $("sheet");
@@ -593,7 +620,7 @@ function buildSheet(res) {
       access.appendChild(document.createTextNode("Admin-Token (/admin): "));
       access.appendChild(el("span", {class: "mono pw", text: c.value || "siehe .secrets"}));
     } else if (c) {
-      access.appendChild(document.createTextNode("admin / "));
+      access.appendChild(document.createTextNode((c.user || "admin") + " / "));
       access.appendChild(el("span", {class: "mono pw", text: c.value || "siehe .secrets"}));
     } else if (firstVisit.includes(u.name)) {
       access.appendChild(document.createTextNode("beim 1. Aufruf angelegt:"));

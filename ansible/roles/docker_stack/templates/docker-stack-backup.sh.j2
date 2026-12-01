@@ -72,6 +72,13 @@ dump_databases() {
     rm -f "$DUMP_DIR/vaultwarden.sqlite3"
     sqlite3 "$STACK_DIR/vaultwarden/data/db.sqlite3" ".backup '$DUMP_DIR/vaultwarden.sqlite3'"
 {% endif %}
+{% if _stack_sso | bool %}
+
+    log "Benutzer (LLDAP) und Login-Daten (Authelia) sichern..."
+    rm -f "$DUMP_DIR/lldap.sqlite3" "$DUMP_DIR/authelia.sqlite3"
+    sqlite3 "$STACK_DIR/lldap/users.db" ".backup '$DUMP_DIR/lldap.sqlite3'"
+    sqlite3 "$STACK_DIR/authelia/db.sqlite3" ".backup '$DUMP_DIR/authelia.sqlite3'"
+{% endif %}
     :
 }
 

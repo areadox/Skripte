@@ -2,6 +2,15 @@
 # Passwörter stehen in .env (gleiches Verzeichnis), nicht hier.
 {% set domain_mode = _stack_domain_mode | bool %}
 {% set smtp = _stack_smtp_enabled | bool %}
+{% set sso = _stack_sso | bool %}
+{# Dienste, die das Login per OIDC nutzen, erreichen es über Caddy auf dem Server –
+   unabhängig davon, wie der DNS im Netz eingerichtet ist #}
+{% macro login_host() -%}
+{% if sso %}
+    extra_hosts:
+      - "{{ stack_subdomain_authelia }}.{{ stack_domain }}:{{ stack_host_ip }}"
+{% endif %}
+{%- endmacro %}
 {# Diun: Dienst auf neue Versionen überwachen (Standard: neuere SemVer-Tags) #}
 {% macro diun(mode='', include='') -%}
 {% if stack_enable_diun | bool %}
@@ -31,8 +40,11 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - {{ stack_dir }}/portainer/data:/data
       - {{ stack_dir }}/portainer/admin_password:/run/portainer_admin_password:ro
-{{ diun() }}{% if not domain_mode %}
-    ports:
+{{ diun() }}{{ login_host() }}    ports:
+{% if domain_mode %}
+      # nur lokal für die Einrichtung durch Ansible
+      - "127.0.0.1:9443:9443"
+{% else %}
       - "{{ stack_port_portainer }}:9443"
 {% endif %}
 
@@ -77,7 +89,14 @@ services:
       PAPERLESS_EMAIL_USE_TLS: "{{ (stack_smtp_security == 'starttls') | lower }}"
       PAPERLESS_EMAIL_USE_SSL: "{{ (stack_smtp_security == 'force_tls') | lower }}"
 {% endif %}
-{{ diun() }}{% if not domain_mode %}
+{% if sso %}
+      PAPERLESS_APPS: allauth.socialaccount.providers.openid_connect
+      PAPERLESS_SOCIALACCOUNT_PROVIDERS: ${PAPERLESS_SOCIALACCOUNT_PROVIDERS}
+      PAPERLESS_SOCIAL_AUTO_SIGNUP: "true"
+      PAPERLESS_SOCIALACCOUNT_ALLOW_SIGNUPS: "true"
+      PAPERLESS_ACCOUNT_ALLOW_SIGNUPS: "false"
+{% endif %}
+{{ diun() }}{{ login_host() }}{% if not domain_mode %}
     ports:
       - "{{ stack_port_paperless }}:8000"
 {% endif %}
@@ -131,7 +150,17 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD}
       SMTP_FROM: "{{ stack_smtp_from }}"
 {% endif %}
-{{ diun() }}    # kein eigener Port – Zugriff nur über Caddy (HTTPS)
+{% if sso %}
+      SSO_ENABLED: "true"
+      SSO_ONLY: "false"
+      SSO_AUTHORITY: {{ _stack_sso_url }}
+      SSO_SCOPES: email profile offline_access
+      SSO_PKCE: "true"
+      SSO_CLIENT_ID: vaultwarden
+      SSO_CLIENT_SECRET: ${OIDC_SECRET_VAULTWARDEN}
+      SSO_SIGNUPS_MATCH_EMAIL: "true"
+{% endif %}
+{{ diun() }}{{ login_host() }}    # kein eigener Port – Zugriff nur über Caddy (HTTPS)
 
 {% endif %}
 {% if stack_enable_heimdall | bool %}
@@ -212,6 +241,14 @@ services:
       INIT_ALLOWED_IPS: "{{ stack_vpn_allowed_ips }}"
       DISABLE_IPV6: "true"
       PORT: "51821"
+{% if sso %}
+      OAUTH_PROVIDERS: oidc
+      OAUTH_OIDC_SERVER: {{ _stack_sso_url }}
+      OAUTH_OIDC_CLIENT_ID: wg-easy
+      OAUTH_OIDC_CLIENT_SECRET: ${OIDC_SECRET_WG_EASY}
+      OAUTH_OIDC_NAME: Firmen-Login
+      OAUTH_AUTO_REGISTER: "true"
+{% endif %}
     volumes:
       - {{ stack_dir }}/wg-easy:/etc/wireguard
       - /lib/modules:/lib/modules:ro
@@ -224,7 +261,7 @@ services:
     sysctls:
       net.ipv4.ip_forward: "1"
       net.ipv4.conf.all.src_valid_mark: "1"
-{{ diun() }}
+{{ diun() }}{{ login_host() }}
 {% endif %}
 {% if stack_enable_adguard | bool %}
   adguard:
@@ -245,6 +282,36 @@ services:
 {% endif %}
 {{ diun() }}
 {% endif %}
+{% if sso %}
+  lldap:
+    image: lldap/lldap:{{ stack_version_lldap }}
+    container_name: lldap
+    restart: unless-stopped
+    environment:
+      TZ: {{ stack_timezone }}
+      LLDAP_JWT_SECRET: ${LLDAP_JWT_SECRET}
+      LLDAP_KEY_SEED: ${LLDAP_KEY_SEED}
+      LLDAP_LDAP_BASE_DN: "{{ _stack_ldap_base_dn }}"
+      LLDAP_LDAP_USER_PASS: ${LLDAP_ADMIN_PASSWORD}
+      LLDAP_HTTP_URL: https://{{ stack_subdomain_lldap }}.{{ stack_domain }}
+    volumes:
+      - {{ stack_dir }}/lldap:/data
+    ports:
+      # nur lokal für die Einrichtung durch Ansible
+      - "127.0.0.1:17170:17170"
+{{ diun() }}
+  authelia:
+    image: authelia/authelia:{{ stack_version_authelia }}
+    container_name: authelia
+    restart: unless-stopped
+    depends_on:
+      - lldap
+    environment:
+      TZ: {{ stack_timezone }}
+    volumes:
+      - {{ stack_dir }}/authelia:/config
+{{ diun() }}
+{% endif %}
 {% if _stack_caddy_enabled | bool %}
   caddy:
 {% if _stack_acme | bool %}
@@ -263,6 +330,9 @@ services:
       - {{ stack_dir }}/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - {{ stack_dir }}/caddy/data:/data
       - {{ stack_dir }}/caddy/config:/config
+{% if stack_enable_help | bool %}
+      - {{ stack_dir }}/hilfe:/srv/hilfe:ro
+{% endif %}
 {% if not (_stack_acme | bool) %}
 {{ diun() }}{% endif %}
     ports:
@@ -275,6 +345,9 @@ services:
 {% endif %}
 {% if stack_enable_wg_easy | bool %}
       - "{{ stack_port_wg_easy }}:{{ stack_port_wg_easy }}"
+{% endif %}
+{% if stack_enable_help | bool %}
+      - "{{ stack_port_help }}:{{ stack_port_help }}"
 {% endif %}
 {% endif %}
 {% if domain_mode and stack_enable_immich | bool %}

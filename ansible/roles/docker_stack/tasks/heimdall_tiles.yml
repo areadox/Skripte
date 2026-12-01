@@ -1,0 +1,33 @@
+---
+# Kacheln für alle Dienste (und die Hilfeseite) auf der Heimdall-Startseite anlegen.
+
+- name: Sqlite3 installieren
+  ansible.builtin.apt:
+    name: sqlite3
+    state: present
+
+- name: Auf die Heimdall-Datenbank warten
+  ansible.builtin.wait_for:
+    path: "{{ stack_dir }}/heimdall/config/www/app.sqlite"
+    timeout: 180
+
+- name: Auf die Ersteinrichtung von Heimdall warten
+  ansible.builtin.command:
+    cmd: sqlite3 {{ stack_dir }}/heimdall/config/www/app.sqlite "SELECT count(*) FROM items WHERE id = 0;"
+  register: _stack_heimdall_ready
+  until: _stack_heimdall_ready.rc == 0 and (_stack_heimdall_ready.stdout | int) == 1
+  retries: 30
+  delay: 3
+  changed_when: false
+
+- name: SQL für die Kacheln schreiben
+  ansible.builtin.template:
+    src: heimdall-tiles.sql.j2
+    dest: "{{ stack_dir }}/heimdall/tiles.sql"
+    mode: "0600"
+
+- name: Fehlende Kacheln anlegen
+  ansible.builtin.shell:
+    cmd: sqlite3 {{ stack_dir }}/heimdall/config/www/app.sqlite < {{ stack_dir }}/heimdall/tiles.sql
+  register: _stack_heimdall_tiles
+  changed_when: (_stack_heimdall_tiles.stdout | trim | int) > 0

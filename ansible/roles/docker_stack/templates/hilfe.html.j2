@@ -1,0 +1,199 @@
+<!doctype html>
+{# {{ ansible_managed }} – Hilfeseite für die Mitarbeitenden. Enthält KEINE Passwörter. #}
+{% set domain_mode = _stack_domain_mode | bool %}
+{% set sso = _stack_sso | bool %}
+{% macro url(name) -%}
+{%- set s = _stack_services | selectattr('name', 'equalto', name) | first -%}
+{%- if domain_mode -%}https://{{ s.subdomain }}.{{ stack_domain }}{%- else -%}{{ s.scheme }}://{{ stack_host_ip }}:{{ s.port }}{%- endif -%}
+{%- endmacro %}
+{% set company = stack_company_name if stack_company_name | length > 0 else 'unsere Firma' %}
+{% set selfsigned = (not domain_mode) or stack_dns_provider == 'internal' %}
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hilfe – IT-Dienste</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --text:#1d2330; --muted:#5d6677; --line:#dde1e8; --accent:#2f6fde; --code:#eef1f5; --warn:#b26a00; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171c; --card:#1d2128; --text:#e6e9ef; --muted:#9aa3b2; --line:#313743; --accent:#6a9af2; --code:#262b33; --warn:#e0a640; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:1.8rem; margin:8px 0 4px; }
+  h2 { font-size:1.25rem; margin:0 0 10px; }
+  h3 { font-size:1.05rem; margin:18px 0 6px; }
+  .lead { color:var(--muted); margin:0 0 20px; }
+  nav { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 20px; }
+  nav a { background:var(--card); border:1px solid var(--line); border-radius:999px; padding:4px 12px; text-decoration:none; color:var(--text); font-size:.9rem; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:20px; margin-bottom:16px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:12px; }
+  .tile { display:block; border:1px solid var(--line); border-radius:8px; padding:12px 14px; text-decoration:none; color:var(--text); }
+  .tile:hover { border-color:var(--accent); }
+  .tile b { display:block; color:var(--accent); }
+  .tile small { color:var(--muted); }
+  code { background:var(--code); padding:1px 6px; border-radius:4px; font-size:.92em; word-break:break-all; }
+  ol, ul { padding-left:22px; } li { margin:4px 0; }
+  .note { border-left:4px solid var(--warn); background:var(--code); padding:10px 14px; border-radius:6px; margin:12px 0; }
+  .contact { font-size:1.05rem; white-space:pre-line; }
+  a { color:var(--accent); }
+  footer { color:var(--muted); font-size:.85rem; text-align:center; margin-top:24px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Hilfe zu den IT-Diensten</h1>
+  <p class="lead">Alles Wichtige zu den Programmen von {{ company }} – wo du sie findest, wie du dich anmeldest und was bei Problemen hilft.</p>
+
+  <nav>
+    <a href="#dienste">Dienste</a>
+    <a href="#anmelden">Anmelden</a>
+{% if stack_enable_vaultwarden | bool %}    <a href="#passwoerter">Passwortmanager</a>
+{% endif %}{% if stack_enable_paperless | bool %}    <a href="#dokumente">Dokumente</a>
+{% endif %}{% if stack_enable_immich | bool %}    <a href="#fotos">Fotos</a>
+{% endif %}{% if stack_enable_wg_easy | bool %}    <a href="#vpn">Von unterwegs</a>
+{% endif %}    <a href="#probleme">Probleme?</a>
+    <a href="#kontakt">Ansprechpartner</a>
+  </nav>
+
+  <section id="dienste">
+    <h2>Die Dienste</h2>
+    <div class="grid">
+{% set descriptions = {
+  'authelia': 'Dein Konto: Passwort ändern, Zwei-Faktor einrichten',
+  'immich': 'Fotos und Videos sichern und teilen',
+  'paperless': 'Dokumente ablegen, suchen und finden',
+  'vaultwarden': 'Passwörter sicher speichern und teilen',
+  'heimdall': 'Startseite mit allen Links',
+  'portainer': 'Verwaltung der Server-Programme (nur IT)',
+  'uptime_kuma': 'Status aller Dienste (nur IT)',
+  'wg_easy': 'VPN-Zugänge verwalten (nur IT)',
+  'adguard': 'Netzwerk-Filter (nur IT)',
+  'lldap': 'Benutzer anlegen und verwalten (nur IT)',
+} %}
+{% for name in ['authelia', 'heimdall', 'paperless', 'vaultwarden', 'immich', 'portainer', 'uptime_kuma', 'wg_easy', 'adguard', 'lldap'] %}
+{% set s = _stack_services | selectattr('name', 'equalto', name) | first %}
+{% if s.enabled | bool %}
+      <a class="tile" href="{{ url(name) }}"><b>{{ s.title }}</b><small>{{ descriptions[name] }}</small></a>
+{% endif %}
+{% endfor %}
+    </div>
+  </section>
+
+  <section id="anmelden">
+    <h2>Anmelden</h2>
+{% if sso %}
+    <p>Für fast alle Dienste gibt es <b>ein gemeinsames Firmenkonto</b>. Du meldest dich einmal an und
+      kommst damit in alle Programme, für die du freigeschaltet bist. Auf den Anmeldeseiten heißt der Knopf
+      <b>„Mit Firmenkonto anmelden“</b> bzw. <b>„Firmen-Login“</b>.</p>
+    <h3>Erste Anmeldung</h3>
+    <ol>
+      <li>Öffne <a href="{{ url('authelia') }}">{{ url('authelia') }}</a> und melde dich mit Benutzername und
+        Startpasswort an, die du von der IT bekommen hast.</li>
+      <li>Richte die <b>Zwei-Faktor-Anmeldung</b> ein: Unter <i>Einstellungen → Zwei-Faktor-Authentifizierung</i>
+        eine Authenticator-App verbinden (z. B. Microsoft Authenticator, Google Authenticator oder 2FAS) oder einen
+        Passkey/Sicherheitsschlüssel hinzufügen.{% if stack_sso_two_factor | bool %} Ohne zweiten Faktor ist die
+        Anmeldung bei den Diensten nicht möglich.{% endif %}</li>
+      <li>Ändere dort dein Startpasswort in ein eigenes (mindestens 10 Zeichen).</li>
+    </ol>
+    <h3>Passwort vergessen?</h3>
+    <p>Auf der Anmeldeseite auf <b>„Passwort zurücksetzen“</b> klicken. Du bekommst eine E-Mail mit einem Link.
+{% if not (_stack_smtp_enabled | bool) %}      (Hier ist kein E-Mail-Versand eingerichtet – bitte melde dich dann bei der IT.)
+{% endif %}    </p>
+    <p>Handy mit der Authenticator-App verloren? Bitte sofort bei der IT melden – dort wird der zweite Faktor zurückgesetzt.</p>
+{% else %}
+    <p>Jeder Dienst hat ein eigenes Benutzerkonto. Deine Zugangsdaten bekommst du von der IT.
+      Bitte ändere das Startpasswort nach der ersten Anmeldung im jeweiligen Programm.</p>
+{% endif %}
+  </section>
+
+{% if stack_enable_vaultwarden | bool %}
+  <section id="passwoerter">
+    <h2>Passwortmanager (Vaultwarden)</h2>
+    <p>Vaultwarden ist mit den offiziellen <b>Bitwarden</b>-Apps kompatibel – für Browser, Handy und PC.</p>
+    <ol>
+      <li>Die IT schickt dir eine Einladung. Danach legst du dein Konto unter
+        <a href="{{ url('vaultwarden') }}">{{ url('vaultwarden') }}</a> an.</li>
+      <li>Du vergibst ein <b>Master-Passwort</b>. Es verschlüsselt deinen Tresor und <b>kann von niemandem
+        zurückgesetzt werden</b> – auch nicht von der IT. Wähle einen langen Satz, den du dir merken kannst.</li>
+{% if sso %}      <li>Danach kannst du dich auch mit dem Firmenkonto anmelden („Enterprise Single Sign-On“, Kennung:
+        beliebig, z. B. <code>firma</code>). Das Master-Passwort brauchst du trotzdem zum Entsperren.</li>
+{% endif %}      <li>Bitwarden-App installieren, auf der Anmeldeseite <b>„Selbst gehostet“</b> wählen und als Server-URL
+        <code>{{ url('vaultwarden') }}</code> eintragen.</li>
+    </ol>
+  </section>
+{% endif %}
+
+{% if stack_enable_paperless | bool %}
+  <section id="dokumente">
+    <h2>Dokumente (Paperless)</h2>
+    <ul>
+      <li>Öffnen: <a href="{{ url('paperless') }}">{{ url('paperless') }}</a>{% if sso %} – Anmeldung mit dem Firmenkonto{% endif %}.</li>
+      <li><b>Hochladen:</b> PDF oder Foto einfach ins Browserfenster ziehen. Paperless erkennt den Text automatisch,
+        danach kannst du nach jedem Wort im Dokument suchen.</li>
+      <li><b>Ordnen:</b> Statt Ordnern gibt es Korrespondenten (z. B. „Stadtwerke“), Dokumenttypen (z. B. „Rechnung“)
+        und Tags. Paperless lernt mit der Zeit, diese selbst vorzuschlagen.</li>
+      <li>Fürs Handy gibt es Apps (z. B. „Paperless Mobile“) zum Abfotografieren und Hochladen.</li>
+    </ul>
+  </section>
+{% endif %}
+
+{% if stack_enable_immich | bool %}
+  <section id="fotos">
+    <h2>Fotos (Immich)</h2>
+    <ul>
+      <li>Öffnen: <a href="{{ url('immich') }}">{{ url('immich') }}</a>{% if sso %} – „Mit Firmenkonto anmelden“{% endif %}.</li>
+      <li>Handy-App „Immich“ installieren und als Server <code>{{ url('immich') }}</code> eintragen. Die App kann Fotos
+        automatisch sichern (Einstellungen → Sicherung).</li>
+    </ul>
+  </section>
+{% endif %}
+
+{% if stack_enable_wg_easy | bool %}
+  <section id="vpn">
+    <h2>Von unterwegs zugreifen (VPN)</h2>
+    <p>Von außerhalb des Büros erreichst du die Dienste nur über das VPN.</p>
+    <ol>
+      <li>App <b>WireGuard</b> installieren (Handy: App Store / Play Store, PC: wireguard.com).</li>
+      <li>Die IT richtet dir einen Zugang ein und gibt dir einen QR-Code bzw. eine Datei.</li>
+      <li>In der App „+“ → QR-Code scannen bzw. Datei importieren. Zum Verbinden den Schalter einschalten.</li>
+    </ol>
+    <p>Im Büro-WLAN brauchst du das VPN nicht.</p>
+  </section>
+{% endif %}
+
+  <section id="probleme">
+    <h2>Probleme?</h2>
+    <h3>Seite lädt nicht</h3>
+    <ul>
+      <li>Bist du im Firmennetz (oder per VPN verbunden)? Die Dienste sind von außen nicht erreichbar.</li>
+      <li>Prüfe die Adresse – sie steht oben bei <a href="#dienste">Dienste</a>.</li>
+    </ul>
+{% if selfsigned %}
+    <h3>Browser meldet „Verbindung nicht sicher“</h3>
+    <p>Die IT verwendet ein eigenes Zertifikat. Wenn die IT das Zertifikat auf deinem Gerät installiert hat,
+      verschwindet die Meldung. Bitte <b>nur bei den hier genannten Adressen</b> die Warnung bestätigen und im
+      Zweifel die IT fragen.</p>
+{% endif %}
+    <h3>Anmeldung klappt nicht</h3>
+    <ul>
+      <li>Feststelltaste (Großschreibung) prüfen.</li>
+      <li>Nach mehreren Fehlversuchen ist das Konto kurz gesperrt – 15 Minuten warten.</li>
+{% if sso %}      <li>Passwort vergessen: siehe <a href="#anmelden">Anmelden</a>.</li>
+{% endif %}    </ul>
+  </section>
+
+  <section id="kontakt">
+    <h2>Ansprechpartner</h2>
+{% if stack_help_contact | length > 0 %}
+    <p class="contact">{{ stack_help_contact | e }}</p>
+{% else %}
+    <p>Bitte wende dich an die IT-Verantwortlichen.</p>
+{% endif %}
+  </section>
+
+  <footer>Erstellt vom Docker-Stack-Setup. Fragen? Siehe <a href="#kontakt">Ansprechpartner</a>.</footer>
+</main>
+</body>
+</html>

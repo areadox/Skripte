@@ -1,0 +1,15 @@
+---
+- name: Hilfeseite erstellen
+  when: stack_enable_help | bool
+  block:
+    - name: Verzeichnis für die Hilfeseite anlegen
+      ansible.builtin.file:
+        path: "{{ stack_dir }}/hilfe"
+        state: directory
+        mode: "0755"
+
+    - name: Hilfeseite schreiben
+      ansible.builtin.template:
+        src: hilfe.html.j2
+        dest: "{{ stack_dir }}/hilfe/index.html"
+        mode: "0644"

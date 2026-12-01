@@ -11,6 +11,15 @@
   ansible.builtin.import_tasks: secrets.yml
   tags: [always]
 
+- name: Zentrales Login vorbereiten
+  ansible.builtin.include_tasks: sso.yml
+  when: _stack_sso | bool
+  tags: [sso, stack]
+
+- name: Hilfeseite erstellen
+  ansible.builtin.import_tasks: help.yml
+  tags: [help, stack]
+
 - name: Dienste (Portainer, Paperless, Vaultwarden, Heimdall, Caddy) einrichten
   ansible.builtin.import_tasks: stack.yml
   tags: [stack]
@@ -33,6 +42,16 @@
     - not (stack_enable_immich | bool)
     - (stack_dir ~ '/immich/docker-compose.yml') is file
   tags: [immich]
+
+- name: Zentrales Login einrichten (Benutzer, Portainer, Immich)
+  ansible.builtin.include_tasks: sso_apps.yml
+  when: _stack_sso | bool
+  tags: [sso]
+
+- name: Kacheln in Heimdall anlegen
+  ansible.builtin.include_tasks: heimdall_tiles.yml
+  when: stack_enable_heimdall | bool
+  tags: [heimdall]
 
 - name: Automatische Sicherheitsupdates
   ansible.builtin.import_tasks: auto_updates.yml
