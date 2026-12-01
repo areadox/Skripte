@@ -12,10 +12,12 @@
 # Für mehrere Server: siehe README.md.
 #
 #   sudo ./Docker_stack.sh            Installieren bzw. aktualisieren
+#   sudo ./Docker_stack.sh --setup    Einstellungen neu abfragen
 #   sudo ./Docker_stack.sh --check    Nur anzeigen, was geändert würde
 #   sudo ./Docker_stack.sh -h         Hilfe
 #
-# Einstellungen: ansible/inventory/local.yml (wird beim ersten Start angelegt)
+# Beim ersten Start werden die Einstellungen abgefragt und in
+# ansible/inventory/local.yml gespeichert (dort auch später änderbar).
 # =============================================
 
 set -euo pipefail
@@ -33,22 +35,190 @@ VENV="/opt/docker-stack-ansible"
 LOG_FILE="/var/log/docker_stack_setup.log"
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
-    sed -n '3,19p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,21p' "$0" | sed 's/^# \{0,1\}//'
     exit 0
 fi
 
 [[ $EUID -eq 0 ]] || log_error "Bitte mit sudo ausführen."
 [[ -f "$ANSIBLE_DIR/site.yml" ]] || log_error "Ordner ansible/ fehlt – bitte das ganze Repository auschecken."
 
-# --- Einstellungen anlegen ---------------------------------------------------
-if [[ ! -f "$INVENTORY" ]]; then
+# --- Einstellungen abfragen --------------------------------------------------
+# Wert für YAML in einfache Anführungszeichen setzen
+yq() { local v=${1//\'/\'\'}; printf "'%s'" "$v"; }
+
+# Zufälliges Passwort (nur Buchstaben/Ziffern)
+random_pw() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c "${1:-32}" || true; }
+
+# ask VAR "Frage" "Vorgabe"
+ask() {
+    local answer
+    read -r -p "$(echo -e "${BLUE}?${NC} $2${3:+ [$3]}: ")" answer
+    printf -v "$1" '%s' "${answer:-${3:-}}"
+}
+
+# ask_secret VAR "Frage"  (Eingabe unsichtbar, darf nicht leer sein)
+ask_secret() {
+    local answer=""
+    while [[ -z "$answer" ]]; do
+        read -r -s -p "$(echo -e "${BLUE}?${NC} $2: ")" answer
+        echo
+    done
+    printf -v "$1" '%s' "$answer"
+}
+
+# ask_yn "Frage" j|n  -> Rückgabe 0 = ja
+ask_yn() {
+    local answer hint="[J/n]"
+    [[ "$2" == "n" ]] && hint="[j/N]"
+    read -r -p "$(echo -e "${BLUE}?${NC} $1 $hint: ")" answer
+    answer=${answer:-$2}
+    [[ "${answer,,}" == j* || "${answer,,}" == y* ]]
+}
+
+run_setup() {
+    echo
+    echo -e "${GREEN}=== EINRICHTUNG ===${NC}"
+    echo "Enter übernimmt jeweils den Vorschlag in [eckigen Klammern]."
+    echo
+
+    local detected_ip host_ip
+    detected_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}' || true)
+    [[ -z "$detected_ip" ]] && detected_ip=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
+    ask host_ip "IP-Adresse dieses Servers im Netzwerk" "$detected_ip"
+    [[ "$host_ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || log_error "Ungültige IP: $host_ip"
+
+    # --- Dienste ---
+    local svc enable_lines=""
+    echo
+    if ! ask_yn "Alle Dienste installieren (Portainer, Immich, Paperless, Vaultwarden, Heimdall)?" j; then
+        for svc in portainer immich paperless vaultwarden heimdall; do
+            if ! ask_yn "  ${svc^} installieren?" j; then
+                enable_lines+="          stack_enable_${svc}: false"$'\n'
+            fi
+        done
+    fi
+
+    # --- Domain / HTTPS ---
+    local domain="" provider="internal" email="" cred_lines="" key value
+    echo
+    echo "Interne Domain für HTTPS, z.B. intern.firma.de (Dienste dann unter"
+    echo "https://vault.intern.firma.de usw.). Leer lassen = Zugriff über IP und Ports."
+    ask domain "Domain" ""
+    if [[ -n "$domain" ]]; then
+        echo
+        echo "Woher soll das Zertifikat kommen?"
+        echo "  1) Cloudflare   2) Hetzner   3) IONOS   4) netcup   5) deSEC"
+        echo "  6) eigene CA (kein DNS-API nötig, Root-Zertifikat muss auf alle Geräte)"
+        local choice
+        ask choice "Auswahl" "1"
+        local -a keys=()
+        case "$choice" in
+            1) provider=cloudflare; keys=(CF_API_TOKEN) ;;
+            2) provider=hetzner;    keys=(HETZNER_API_TOKEN) ;;
+            3) provider=ionos;      keys=(IONOS_API_TOKEN) ;;
+            4) provider=netcup;     keys=(NETCUP_CUSTOMER_NUMBER NETCUP_API_KEY NETCUP_API_PASSWORD) ;;
+            5) provider=desec;      keys=(DESEC_TOKEN) ;;
+            6) provider=internal ;;
+            *) log_error "Ungültige Auswahl: $choice" ;;
+        esac
+        if [[ ${#keys[@]} -gt 0 ]]; then
+            echo "Zugangsdaten für $provider (Eingabe wird nicht angezeigt):"
+            cred_lines="          stack_dns_credentials:"$'\n'
+            for key in "${keys[@]}"; do
+                ask_secret value "  $key"
+                cred_lines+="            $key: $(yq "$value")"$'\n'
+            done
+            ask email "E-Mail für Let's Encrypt (optional)" ""
+        fi
+        echo
+        log_warning "Denk an den DNS-Eintrag:  *.$domain  ->  $host_ip"
+    fi
+
+    # --- Backup ---
+    local backup=true repo="" bpw=""
+    echo
+    if ask_yn "Tägliches Backup einrichten?" j; then
+        echo "Ziel: Ordner (z.B. externe Platte /mnt/backup/restic), sftp:benutzer@nas:/pfad,"
+        echo "s3:... oder rest:... – im echten Betrieb NICHT auf derselben Platte!"
+        ask repo "Backup-Ziel" "/var/backups/restic"
+        echo
+        if ask_yn "Backup-Passwort automatisch erzeugen?" j; then
+            bpw=$(random_pw 32)
+        else
+            while [[ ${#bpw} -lt 12 ]]; do
+                ask_secret bpw "Backup-Passwort (mind. 12 Zeichen)"
+            done
+        fi
+    else
+        backup=false
+    fi
+
+    # --- Datei schreiben ---
     mkdir -p "$(dirname "$INVENTORY")"
-    cp "$ANSIBLE_DIR/examples/local.yml" "$INVENTORY"
+    umask 077
+    {
+        echo "---"
+        echo "# Erzeugt von Docker_stack.sh am $(date '+%F %T')."
+        echo "# Kann von Hand geändert werden; alle Optionen: ansible/roles/docker_stack/defaults/main.yml"
+        echo "all:"
+        echo "  children:"
+        echo "    docker_stack:"
+        echo "      hosts:"
+        echo "        localhost:"
+        echo "          ansible_connection: local"
+        echo "          ansible_python_interpreter: /usr/bin/python3"
+        echo "          stack_host_ip: $(yq "$host_ip")"
+        [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]] && echo "          stack_docker_users: [$(yq "$SUDO_USER")]"
+        printf '%s' "$enable_lines"
+        if [[ -n "$domain" ]]; then
+            echo "          stack_domain: $(yq "$domain")"
+            echo "          stack_dns_provider: $provider"
+            printf '%s' "$cred_lines"
+            [[ -n "$email" ]] && echo "          stack_acme_email: $(yq "$email")"
+        fi
+        echo "          stack_backup_enabled: $backup"
+        if [[ "$backup" == true ]]; then
+            echo "          stack_backup_repository: $(yq "$repo")"
+            echo "          stack_backup_password: $(yq "$bpw")"
+        fi
+    } > "$INVENTORY"
+    umask 022
     chmod 600 "$INVENTORY"
-    log_warning "Einstellungen angelegt: $INVENTORY"
-    log_warning "Bitte dort mindestens das Backup-Ziel und -Passwort eintragen"
-    log_warning "(oder stack_backup_enabled: false setzen) und das Skript erneut starten."
-    exit 0
+
+    echo
+    log_success "Einstellungen gespeichert: $INVENTORY"
+    if [[ "$backup" == true ]]; then
+        echo
+        echo -e "${YELLOW}=====================================================================${NC}"
+        echo -e "${YELLOW} BACKUP-PASSWORT – JETZT NOTIEREN und außerhalb des Servers aufbewahren${NC}"
+        echo -e "${YELLOW} (ohne dieses Passwort ist keine Wiederherstellung möglich)${NC}"
+        echo -e "${YELLOW}=====================================================================${NC}"
+        echo
+        echo "    $bpw"
+        echo
+        read -r -p "Notiert? Weiter mit Enter ... " _
+    fi
+    echo
+}
+
+needs_setup=false
+if [[ "${1:-}" == "--setup" ]]; then
+    shift
+    needs_setup=true
+elif [[ ! -f "$INVENTORY" ]] || cmp -s "$INVENTORY" "$ANSIBLE_DIR/examples/local.yml"; then
+    # fehlt oder ist noch die unveränderte Vorlage
+    needs_setup=true
+fi
+
+if [[ "$needs_setup" == true ]]; then
+    if [[ ! -t 0 ]]; then
+        log_error "Keine Eingabe möglich (kein Terminal). Einstellungen bitte in $INVENTORY eintragen (Vorlage: ansible/examples/local.yml)."
+    fi
+    if [[ -f "$INVENTORY" ]] && ! cmp -s "$INVENTORY" "$ANSIBLE_DIR/examples/local.yml"; then
+        ask_yn "Vorhandene Einstellungen in $INVENTORY überschreiben?" n || exit 0
+    fi
+    run_setup
+    ask_yn "Jetzt installieren?" j || { log_info "Später starten mit: sudo $0"; exit 0; }
 fi
 
 # --- Ansible installieren (eigene venv, unabhängig von der Distribution) ------

@@ -33,9 +33,16 @@ cd Skripte
 sudo ./Docker_stack.sh
 ```
 
-Der erste Start legt `ansible/inventory/local.yml` an. Trag dort mindestens das **Backup-Ziel und das Backup-Passwort** ein und starte das Skript erneut. Wenn du kein Backup willst, setz stattdessen `stack_backup_enabled: false`. Das Skript installiert Ansible in `/opt/docker-stack-ansible` und führt das Playbook lokal aus.
+Beim ersten Start fragt das Skript die Einstellungen ab:
 
-Mit `sudo ./Docker_stack.sh --check --diff` siehst du vorher, was sich ändern würde.
+- IP-Adresse des Servers
+- welche Dienste installiert werden sollen
+- optional eine Domain für internes HTTPS, mit DNS-Anbieter und Zugangsdaten
+- Backup-Ziel; das Backup-Passwort wird auf Wunsch automatisch erzeugt
+
+Die Antworten landen in `ansible/inventory/local.yml`. Dort kannst du sie später von Hand ändern oder mit `sudo ./Docker_stack.sh --setup` neu abfragen lassen. Spätere Starts installieren bzw. aktualisieren ohne Rückfragen.
+
+Das Skript installiert Ansible in `/opt/docker-stack-ansible` und führt das Playbook lokal aus. Mit `sudo ./Docker_stack.sh --check --diff` siehst du vorher, was sich ändern würde.
 
 ## Variante 2: Ein oder mehrere Server per Ansible vom Admin-PC
 
