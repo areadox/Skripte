@@ -1,0 +1,109 @@
+---
+# Interne Werte der Rolle – normalerweise nicht überschreiben.
+
+_stack_domain_mode: "{{ stack_domain | length > 0 }}"
+_stack_acme: "{{ (stack_domain | length > 0) and stack_dns_provider != 'internal' }}"
+
+# Caddy läuft, wenn eine Domain gesetzt ist, oder ohne Domain als HTTPS-Proxy für Vaultwarden
+_stack_caddy_enabled: "{{ (stack_domain | length > 0) or stack_enable_vaultwarden }}"
+
+# Caddy-DNS-Plugins (feste Versionen) und ihre Caddyfile-Konfiguration
+_stack_dns_providers:
+  cloudflare:
+    module: github.com/caddy-dns/cloudflare@v0.2.4
+    env: [CF_API_TOKEN]
+    config: "cloudflare {env.CF_API_TOKEN}"
+    tls_extra: []
+  hetzner:
+    module: github.com/caddy-dns/hetzner/v2@v2.0.1
+    env: [HETZNER_API_TOKEN]
+    config: "hetzner {env.HETZNER_API_TOKEN}"
+    tls_extra: [propagation_delay 30s]
+  ionos:
+    module: github.com/caddy-dns/ionos@v1.3.0
+    env: [IONOS_API_TOKEN]
+    config: "ionos {env.IONOS_API_TOKEN}"
+    tls_extra: []
+  netcup:
+    module: github.com/caddy-dns/netcup@v1.0.0
+    env: [NETCUP_CUSTOMER_NUMBER, NETCUP_API_KEY, NETCUP_API_PASSWORD]
+    config: |-
+      netcup {
+      	customer_number {env.NETCUP_CUSTOMER_NUMBER}
+      	api_key {env.NETCUP_API_KEY}
+      	api_password {env.NETCUP_API_PASSWORD}
+      }
+    # netcup-DNS braucht lange, bis Änderungen sichtbar sind
+    tls_extra: [propagation_delay 600s, propagation_timeout 900s]
+  desec:
+    module: github.com/caddy-dns/desec@v1.1.0
+    env: [DESEC_TOKEN]
+    config: |-
+      desec {
+      	token {env.DESEC_TOKEN}
+      }
+    tls_extra: []
+
+# Dienste: Name, aktiv, Subdomain, Ziel für Caddy, Port ohne Domain
+_stack_services:
+  - name: portainer
+    title: Portainer
+    enabled: "{{ stack_enable_portainer }}"
+    subdomain: "{{ stack_subdomain_portainer }}"
+    upstream: https://portainer:9443
+    upstream_insecure: true
+    port: "{{ stack_port_portainer }}"
+    scheme: https
+    hint: "Benutzer: admin"
+  - name: immich
+    title: Immich
+    enabled: "{{ stack_enable_immich }}"
+    subdomain: "{{ stack_subdomain_immich }}"
+    upstream: immich_server:2283
+    upstream_insecure: false
+    port: "{{ stack_port_immich }}"
+    scheme: http
+    hint: "Admin beim ersten Aufruf anlegen"
+  - name: paperless
+    title: Paperless
+    enabled: "{{ stack_enable_paperless }}"
+    subdomain: "{{ stack_subdomain_paperless }}"
+    upstream: paperless:8000
+    upstream_insecure: false
+    port: "{{ stack_port_paperless }}"
+    scheme: http
+    hint: "Benutzer: admin"
+  - name: vaultwarden
+    title: Vaultwarden
+    enabled: "{{ stack_enable_vaultwarden }}"
+    subdomain: "{{ stack_subdomain_vaultwarden }}"
+    upstream: vaultwarden:80
+    upstream_insecure: false
+    port: "{{ stack_port_vaultwarden }}"
+    scheme: https
+    hint: "Admin-Panel: /admin (Token in .secrets)"
+  - name: heimdall
+    title: Heimdall
+    enabled: "{{ stack_enable_heimdall }}"
+    subdomain: "{{ stack_subdomain_heimdall }}"
+    upstream: heimdall:80
+    upstream_insecure: false
+    port: "{{ stack_port_heimdall }}"
+    scheme: http
+    hint: ""
+
+# Passwörter, die erzeugt und in {{ stack_dir }}/.secrets gespeichert werden
+# (gleiches Format wie das frühere Bash-Skript -> bestehende Installationen bleiben gültig)
+_stack_secret_names:
+  - PORTAINER_PASSWORD
+  - PAPERLESS_ADMIN_PASSWORD
+  - PAPERLESS_DB_PASSWORD
+  - PAPERLESS_SECRET_KEY
+  - REDIS_PASSWORD
+  - VAULTWARDEN_ADMIN_TOKEN
+  - IMMICH_DB_PASSWORD
+
+_stack_docker_arch_map:
+  x86_64: amd64
+  aarch64: arm64
+  armv7l: armhf

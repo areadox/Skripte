@@ -1,0 +1,54 @@
+---
+- name: Restic und sqlite3 installieren
+  ansible.builtin.apt:
+    name: [restic, sqlite3]
+    state: present
+
+- name: Konfigurationsverzeichnis für das Backup anlegen
+  ansible.builtin.file:
+    path: /etc/docker-stack-backup
+    state: directory
+    mode: "0700"
+
+- name: Restic-Passwort hinterlegen
+  ansible.builtin.copy:
+    content: "{{ stack_backup_password }}"
+    dest: /etc/docker-stack-backup/restic-password
+    mode: "0600"
+  no_log: true
+
+- name: Backup-Umgebung schreiben
+  ansible.builtin.template:
+    src: backup.env.j2
+    dest: /etc/docker-stack-backup/env
+    mode: "0600"
+  no_log: true
+
+- name: Backup-Skript installieren
+  ansible.builtin.template:
+    src: docker-stack-backup.sh.j2
+    dest: /usr/local/sbin/docker-stack-backup
+    mode: "0750"
+
+- name: Systemd-Units installieren
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - docker-stack-backup.service
+    - docker-stack-backup.timer
+  register: _stack_backup_units
+
+- name: Backup-Timer aktivieren
+  ansible.builtin.systemd_service:
+    name: docker-stack-backup.timer
+    state: started
+    enabled: true
+    daemon_reload: "{{ _stack_backup_units is changed }}"
+
+- name: Restic-Repository anlegen (falls noch nicht vorhanden)
+  ansible.builtin.command:
+    cmd: /usr/local/sbin/docker-stack-backup init
+  register: _stack_backup_init
+  changed_when: "'angelegt' in _stack_backup_init.stdout"

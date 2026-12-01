@@ -1,0 +1,90 @@
+---
+- name: Verzeichnisse anlegen
+  ansible.builtin.file:
+    path: "{{ stack_dir }}/{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default('root') }}"
+    group: "{{ item.group | default('root') }}"
+    mode: "{{ item.mode | default('0755') }}"
+  loop:
+    - { path: stack }
+    - { path: portainer/data, when: "{{ stack_enable_portainer }}" }
+    - { path: paperless, when: "{{ stack_enable_paperless }}" }
+    - { path: paperless/data, owner: "{{ stack_puid }}", group: "{{ stack_pgid }}", when: "{{ stack_enable_paperless }}" }
+    - { path: paperless/media, owner: "{{ stack_puid }}", group: "{{ stack_pgid }}", when: "{{ stack_enable_paperless }}" }
+    - { path: paperless/export, owner: "{{ stack_puid }}", group: "{{ stack_pgid }}", when: "{{ stack_enable_paperless }}" }
+    - { path: paperless/consume, owner: "{{ stack_puid }}", group: "{{ stack_pgid }}", when: "{{ stack_enable_paperless }}" }
+    - { path: paperless/db, when: "{{ stack_enable_paperless }}" }
+    - { path: paperless/redis, when: "{{ stack_enable_paperless }}" }
+    - { path: vaultwarden/data, when: "{{ stack_enable_vaultwarden }}" }
+    - { path: heimdall/config, when: "{{ stack_enable_heimdall }}" }
+    - { path: caddy, when: "{{ _stack_caddy_enabled }}" }
+    - { path: caddy/data, when: "{{ _stack_caddy_enabled }}" }
+    - { path: caddy/config, when: "{{ _stack_caddy_enabled }}" }
+  when: item.when | default(true) | bool
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Portainer-Adminpasswort hinterlegen (gilt nur bei Ersteinrichtung)
+  ansible.builtin.copy:
+    content: "{{ stack_secrets.PORTAINER_PASSWORD }}"
+    dest: "{{ stack_dir }}/portainer/admin_password"
+    mode: "0600"
+  when: stack_enable_portainer | bool
+  no_log: true
+
+- name: Umgebungsdatei mit Passwörtern schreiben
+  ansible.builtin.template:
+    src: stack.env.j2
+    dest: "{{ stack_dir }}/stack/.env"
+    mode: "0600"
+  no_log: true
+
+- name: Caddy konfigurieren
+  when: _stack_caddy_enabled | bool
+  block:
+    - name: Caddyfile schreiben
+      ansible.builtin.template:
+        src: Caddyfile.j2
+        dest: "{{ stack_dir }}/caddy/Caddyfile"
+        mode: "0644"
+      register: _stack_caddyfile
+
+    - name: Zugangsdaten für DNS-Anbieter schreiben
+      ansible.builtin.template:
+        src: caddy.env.j2
+        dest: "{{ stack_dir }}/caddy/caddy.env"
+        mode: "0600"
+      no_log: true
+
+    - name: Dockerfile für Caddy mit DNS-Plugin schreiben
+      ansible.builtin.template:
+        src: caddy.Dockerfile.j2
+        dest: "{{ stack_dir }}/caddy/Dockerfile"
+        mode: "0644"
+      when: _stack_acme | bool
+
+- name: Compose-Datei schreiben
+  ansible.builtin.template:
+    src: stack-compose.yml.j2
+    dest: "{{ stack_dir }}/stack/docker-compose.yml"
+    mode: "0644"
+    validate: docker compose --project-directory {{ stack_dir }}/stack -f %s config -q
+
+- name: Dienste starten bzw. aktualisieren
+  community.docker.docker_compose_v2:
+    project_src: "{{ stack_dir }}/stack"
+    state: present
+    pull: missing
+    build: policy
+    remove_orphans: true
+    wait: true
+    wait_timeout: 600
+
+- name: Caddy-Konfiguration neu laden
+  ansible.builtin.command:
+    cmd: docker exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+  when:
+    - _stack_caddy_enabled | bool
+    - _stack_caddyfile is changed
+  changed_when: true

@@ -1,0 +1,26 @@
+---
+# Inventory für die Installation direkt auf diesem Server (über ../Docker_stack.sh).
+# Wird beim ersten Start nach ansible/inventory/local.yml kopiert – dort anpassen.
+all:
+  children:
+    docker_stack:
+      hosts:
+        localhost:
+          ansible_connection: local
+          ansible_python_interpreter: /usr/bin/python3
+
+          # Optional: IP manuell festlegen (sonst automatisch)
+          # stack_host_ip: 192.168.1.10
+
+          # --- Internes HTTPS (optional) --------------------------------
+          # stack_domain: intern.firma.de
+          # stack_dns_provider: cloudflare
+          # stack_dns_credentials:
+          #   CF_API_TOKEN: "..."
+          # stack_acme_email: it@firma.de
+
+          # --- Backup (Pflicht, solange stack_backup_enabled: true) ------
+          # Ziel möglichst NICHT auf derselben Platte: externe Platte, NAS, S3 ...
+          stack_backup_repository: ""    # z.B. /mnt/backup/restic
+          stack_backup_password: ""      # langes Passwort, AUCH woanders aufbewahren!
+          # stack_backup_enabled: false

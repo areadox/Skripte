@@ -1,0 +1,117 @@
+#!/bin/bash
+# {{ ansible_managed }}
+#
+# Backup des Docker-Stacks mit restic
+#
+#   docker-stack-backup run          Backup jetzt ausführen (macht der Timer täglich)
+#   docker-stack-backup init         restic-Repository anlegen, falls noch nicht vorhanden
+#   docker-stack-backup snapshots    vorhandene Sicherungen anzeigen
+#   docker-stack-backup restic ...   beliebiger restic-Befehl mit den richtigen Zugangsdaten
+#                                    (z.B. "restic restore latest --target /tmp/restore")
+#
+# Gesichert wird {{ stack_dir }} komplett (inkl. .secrets), dazu konsistente
+# Datenbank-Dumps in {{ stack_dir }}/backup-dumps. Die laufenden
+# Datenbank-Verzeichnisse selbst werden ausgelassen – wiederhergestellt wird aus den Dumps.
+
+set -Eeuo pipefail
+
+STACK_DIR={{ stack_dir | quote }}
+DUMP_DIR="$STACK_DIR/backup-dumps"
+LOCK_FILE=/run/docker-stack-backup.lock
+
+# shellcheck source=/dev/null
+source /etc/docker-stack-backup/env
+
+log() { echo "[$(date '+%F %T')] $*"; }
+
+# Meldung an Überwachung (healthchecks.io o.ä.): "" = Erfolg, /start, /fail
+hc_ping() {
+    [[ -n "${HEALTHCHECK_URL:-}" ]] || return 0
+    curl -fsS -m 10 --retry 3 -o /dev/null "${HEALTHCHECK_URL}${1:-}" || true
+}
+
+dump_databases() {
+    mkdir -p "$DUMP_DIR"
+    chmod 700 "$DUMP_DIR"
+{% if stack_enable_paperless | bool %}
+
+    log "Paperless-Datenbank sichern..."
+    docker exec paperless-db pg_dump -U paperless -d paperless --clean --if-exists \
+        | gzip > "$DUMP_DIR/paperless.sql.gz.tmp"
+    mv "$DUMP_DIR/paperless.sql.gz.tmp" "$DUMP_DIR/paperless.sql.gz"
+{% endif %}
+{% if stack_enable_immich | bool %}
+
+    log "Immich-Datenbank sichern..."
+    docker exec immich_postgres pg_dumpall --clean --if-exists -U postgres \
+        | gzip > "$DUMP_DIR/immich.sql.gz.tmp"
+    mv "$DUMP_DIR/immich.sql.gz.tmp" "$DUMP_DIR/immich.sql.gz"
+{% endif %}
+{% if stack_enable_vaultwarden | bool %}
+
+    log "Vaultwarden-Datenbank sichern..."
+    rm -f "$DUMP_DIR/vaultwarden.sqlite3"
+    sqlite3 "$STACK_DIR/vaultwarden/data/db.sqlite3" ".backup '$DUMP_DIR/vaultwarden.sqlite3'"
+{% endif %}
+    :
+}
+
+run_backup() {
+    exec 9>"$LOCK_FILE"
+    if ! flock -n 9; then
+        log "Es läuft bereits ein Backup – Abbruch."
+        exit 1
+    fi
+
+    trap 'log "FEHLER: Backup fehlgeschlagen (Zeile $LINENO)"; hc_ping /fail' ERR
+    hc_ping /start
+
+    dump_databases
+
+    log "Dateien sichern nach $RESTIC_REPOSITORY ..."
+    restic backup --tag docker-stack --exclude-caches \
+        --exclude "$STACK_DIR/paperless/db" \
+        --exclude "$STACK_DIR/paperless/redis" \
+        --exclude "$STACK_DIR/immich/postgres" \
+        --exclude "$STACK_DIR/vaultwarden/data/db.sqlite3*" \
+{% if not (stack_backup_immich_thumbnails | bool) %}
+        --exclude "$STACK_DIR/immich/library/thumbs" \
+        --exclude "$STACK_DIR/immich/library/encoded-video" \
+{% endif %}
+        "$STACK_DIR"
+
+    log "Alte Sicherungen aufräumen..."
+    restic forget --prune --tag docker-stack \
+        --keep-daily {{ stack_backup_keep_daily }} \
+        --keep-weekly {{ stack_backup_keep_weekly }} \
+        --keep-monthly {{ stack_backup_keep_monthly }}
+
+    # Sonntags das Repository prüfen (inkl. Stichprobe der Daten)
+    if [[ "$(date +%u)" -eq 7 ]]; then
+        log "Repository prüfen..."
+        restic check --read-data-subset=5%
+    fi
+
+    hc_ping ""
+    log "Backup erfolgreich."
+}
+
+init_repo() {
+    if restic cat config >/dev/null 2>&1; then
+        echo "Repository bereits vorhanden: $RESTIC_REPOSITORY"
+    else
+        restic init
+        echo "Repository angelegt: $RESTIC_REPOSITORY"
+    fi
+}
+
+case "${1:-run}" in
+    run)       run_backup ;;
+    init)      init_repo ;;
+    snapshots) restic snapshots --tag docker-stack ;;
+    restic)    shift; restic "$@" ;;
+    *)
+        echo "Verwendung: $0 [run|init|snapshots|restic <befehl>]" >&2
+        exit 2
+        ;;
+esac

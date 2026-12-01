@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Backup des Docker-Stacks (restic)
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/docker-stack-backup run
+Nice=10
+IOSchedulingClass=idle

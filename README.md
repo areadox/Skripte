@@ -1,0 +1,163 @@
+# Docker-Stack für kleine Firmen
+
+Richtet auf einem Debian- oder Ubuntu-Server per Ansible diese Dienste ein:
+
+| Dienst | Zweck | ohne Domain | mit Domain |
+|---|---|---|---|
+| Portainer | Docker-Verwaltung | `https://<IP>:9443` | `https://portainer.<domain>` |
+| Immich | Fotos/Videos | `http://<IP>:2283` | `https://fotos.<domain>` |
+| Paperless-ngx | Dokumentenarchiv | `http://<IP>:8000` | `https://dokumente.<domain>` |
+| Vaultwarden | Passwortmanager | `https://<IP>:8443` | `https://vault.<domain>` |
+| Heimdall | Startseite | `http://<IP>:8081` | `https://start.<domain>` |
+
+Dazu kommen:
+
+- **Feste Versionen**: Alle Images sind auf eine Version festgelegt, nirgends steht `:latest`. Updates passieren nur, wenn du die Version änderst.
+- **Tägliches Backup** mit [restic](https://restic.net): Datenbank-Dumps und alle Daten, verschlüsselt und mit Aufbewahrungsregeln.
+- **Internes HTTPS** mit echtem Let's-Encrypt-Zertifikat, wenn die Firma eine Domain hat. Es läuft über die DNS-Challenge, dafür muss kein Port aus dem Internet erreichbar sein.
+- **Passwörter** werden automatisch erzeugt und in `/opt/docker_services/.secrets` gespeichert. Bei späteren Läufen werden sie wiederverwendet.
+
+Einzelne Dienste lassen sich abschalten, z. B. mit `stack_enable_immich: false`.
+
+---
+
+## Variante 1: Ein Server, direkt darauf installieren
+
+```bash
+git clone https://github.com/areadox/Skripte.git
+```
+```bash
+cd Skripte
+```
+```bash
+sudo ./Docker_stack.sh
+```
+
+Der erste Start legt `ansible/inventory/local.yml` an. Trag dort mindestens das **Backup-Ziel und das Backup-Passwort** ein und starte das Skript erneut. Wenn du kein Backup willst, setz stattdessen `stack_backup_enabled: false`. Das Skript installiert Ansible in `/opt/docker-stack-ansible` und führt das Playbook lokal aus.
+
+Mit `sudo ./Docker_stack.sh --check --diff` siehst du vorher, was sich ändern würde.
+
+## Variante 2: Ein oder mehrere Server per Ansible vom Admin-PC
+
+Voraussetzungen: Ansible ab Version 2.16 und SSH-Zugang mit sudo-Rechten zum Server.
+
+```bash
+cd ansible
+```
+```bash
+ansible-galaxy collection install -r requirements.yml
+```
+```bash
+mkdir -p inventory/group_vars/docker_stack && cp examples/hosts.yml inventory/hosts.yml && cp examples/vault.yml inventory/group_vars/docker_stack/vault.yml
+```
+
+Passe `inventory/hosts.yml` und die `vault.yml` an. Verschlüssele danach die Vault-Datei:
+
+```bash
+ansible-vault encrypt inventory/group_vars/docker_stack/vault.yml
+```
+```bash
+ansible-playbook site.yml --ask-vault-pass
+```
+
+Der Ordner `ansible/inventory/` ist per `.gitignore` ausgeschlossen, damit keine Zugangsdaten im Repository landen.
+
+Alle Einstellungen mit Erklärung findest du in [`ansible/roles/docker_stack/defaults/main.yml`](ansible/roles/docker_stack/defaults/main.yml).
+
+---
+
+## Internes HTTPS mit Firmen-Domain
+
+Beispiel: Die Firma besitzt `firma.de`, und die Dienste sollen unter `*.intern.firma.de` erreichbar sein.
+
+1. **DNS-Eintrag anlegen:** `*.intern.firma.de` als A-Record auf die LAN-IP des Servers, z. B. `192.168.1.10`. Das geht im öffentlichen DNS oder im internen DNS bzw. Router. Eine private IP im öffentlichen DNS ist unproblematisch, weil sie von außen nicht erreichbar ist.
+2. **API-Token beim DNS-Anbieter erstellen.** Er braucht nur das Recht, DNS-Einträge der Zone zu bearbeiten.
+3. **Im Inventory eintragen:**
+   ```yaml
+   stack_domain: intern.firma.de
+   stack_dns_provider: cloudflare
+   stack_dns_credentials:
+     CF_API_TOKEN: "{{ vault_cf_api_token }}"
+   stack_acme_email: it@firma.de
+   ```
+
+Caddy holt dann ein **Wildcard-Zertifikat** von Let's Encrypt und verlängert es automatisch. Weil es ein Wildcard-Zertifikat ist, tauchen die einzelnen Dienstnamen nicht in den öffentlichen Zertifikatslogs auf. Die Einzelports werden geschlossen, alles läuft über Port 443.
+
+| `stack_dns_provider` | Benötigte Zugangsdaten (`stack_dns_credentials`) |
+|---|---|
+| `cloudflare` | `CF_API_TOKEN` |
+| `hetzner` | `HETZNER_API_TOKEN` |
+| `ionos` | `IONOS_API_TOKEN` (Format `präfix.geheimnis`) |
+| `netcup` | `NETCUP_CUSTOMER_NUMBER`, `NETCUP_API_KEY`, `NETCUP_API_PASSWORD` |
+| `desec` | `DESEC_TOKEN` |
+| `internal` | keine. Caddy nutzt eine eigene CA, deren Root-Zertifikat auf alle Geräte muss. |
+
+**Anbieter ohne DNS-API** (z. B. Strato): Nimm `internal`. Alternativ kannst du die Domain zu einem unterstützten DNS-Anbieter umziehen (Cloudflare ist kostenlos).
+
+---
+
+## Backup
+
+- **Wann:** Täglich um 02:30 Uhr über einen systemd-Timer. Ein verpasster Lauf wird nachgeholt.
+- **Was:** Konsistente Dumps der Paperless- und Immich-Datenbank sowie der Vaultwarden-SQLite-Datenbank. Dazu der komplette Ordner `/opt/docker_services` mit Dokumenten, Fotos, Konfiguration und `.secrets`.
+- **Aufbewahrung:** 7 tägliche, 4 wöchentliche und 12 monatliche Sicherungen. Sonntags wird zusätzlich das Repository geprüft.
+- **Mögliche Ziele:** externe Platte, NAS per SFTP, S3 oder ein restic-REST-Server.
+- **Überwachung:** Optional mit `stack_backup_healthcheck_url` (z. B. healthchecks.io). Du bekommst dann eine Mail, wenn ein Backup ausbleibt oder fehlschlägt.
+
+> ⚠️ **Das restic-Passwort unbedingt auch außerhalb des Servers aufbewahren.** Ohne dieses Passwort lässt sich kein Backup wiederherstellen.
+
+Nützliche Befehle:
+
+```bash
+sudo docker-stack-backup run
+```
+```bash
+sudo docker-stack-backup snapshots
+```
+```bash
+sudo systemctl list-timers docker-stack-backup.timer
+```
+```bash
+sudo journalctl -u docker-stack-backup
+```
+
+### Wiederherstellen (Kurzfassung)
+
+1. Neuen Server aufsetzen und **zuerst** die Daten zurückholen:
+   ```bash
+   sudo docker-stack-backup restic restore latest --target /
+   ```
+   Ist das Skript noch nicht installiert, geht es auch mit `restic -r <repo> restore latest --target /`.
+2. Playbook bzw. `Docker_stack.sh` ausführen. Die wiederhergestellte `.secrets` sorgt dafür, dass die Passwörter wieder passen.
+3. Datenbanken aus den Dumps einspielen:
+   ```bash
+   gunzip -c /opt/docker_services/backup-dumps/paperless.sql.gz | docker exec -i paperless-db psql -U paperless -d paperless
+   ```
+   ```bash
+   gunzip -c /opt/docker_services/backup-dumps/immich.sql.gz | docker exec -i immich_postgres psql -U postgres -d postgres
+   ```
+   ```bash
+   docker stop vaultwarden && cp /opt/docker_services/backup-dumps/vaultwarden.sqlite3 /opt/docker_services/vaultwarden/data/db.sqlite3 && docker start vaultwarden
+   ```
+
+Für Immich gibt es eine ausführliche Anleitung unter https://docs.immich.app/administration/backup-and-restore.
+
+**Probier die Wiederherstellung mindestens einmal auf einem Testsystem aus.**
+
+---
+
+## Updates
+
+1. Die Version in `defaults/main.yml` bzw. im Inventory hochsetzen, z. B. `stack_version_paperless: "3.6.0"`.
+2. **Release-Notes lesen.** Das ist besonders bei Immich wichtig, dort gibt es öfter Änderungen, die nicht abwärtskompatibel sind.
+3. Das Playbook erneut ausführen. Vorher am besten ein Backup machen mit `sudo docker-stack-backup run`.
+
+Die Major-Version von Postgres (`stack_version_paperless_postgres`) **nicht** einfach ändern. Dafür ist eine Migration der Daten nötig.
+
+## Hinweise zur Sicherheit
+
+- Docker trägt veröffentlichte Ports **an `ufw` vorbei** ein. Eine ufw-Regel schützt diese Ports also nicht. Begrenze den Zugriff deshalb am Router bzw. an der Netzwerk-Firewall.
+- **Zugriff von außen nur per VPN** (z. B. WireGuard oder Tailscale), keine Portfreigaben.
+- Portainer hat über den Docker-Socket praktisch Root-Rechte auf dem Server. Gib den Zugang nur Admins.
+- In Vaultwarden ist die Registrierung abgeschaltet. Neue Nutzer lädst du über `/admin` ein. Für Einladungs-Mails braucht es SMTP-Einstellungen, ohne die können sich eingeladene Nutzer direkt mit ihrer Adresse registrieren.
+- Paperless allein reicht für eine GoBD-konforme Archivierung nicht aus. Dafür braucht es unter anderem eine Verfahrensdokumentation. Kläre das mit dem Steuerberater.

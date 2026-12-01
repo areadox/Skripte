@@ -1,0 +1,39 @@
+---
+- name: Zugriffsdaten anzeigen
+  ansible.builtin.debug:
+    msg: >-
+      {{
+        ['Web-Oberflächen:']
+        + _stack_summary_lines
+        + ['',
+           'Passwörter:      sudo cat ' ~ stack_dir ~ '/.secrets',
+           'Backup:          ' ~ ((stack_backup_enabled | bool)
+                                  | ternary('täglich ' ~ stack_backup_schedule ~ ' -> ' ~ stack_backup_repository
+                                            ~ '  (manuell: sudo docker-stack-backup run)',
+                                            'DEAKTIVIERT'))]
+        + _stack_https_hint
+      }}
+  vars:
+    _stack_summary_lines: >-
+      {%- set out = [] -%}
+      {%- for s in _stack_services if s.enabled | bool -%}
+        {%- if _stack_domain_mode | bool -%}
+          {%- set url = 'https://' ~ s.subdomain ~ '.' ~ stack_domain -%}
+        {%- else -%}
+          {%- set url = s.scheme ~ '://' ~ stack_host_ip ~ ':' ~ s.port -%}
+        {%- endif -%}
+        {%- set _ = out.append('  ' ~ (s.title ~ ':').ljust(14) ~ url ~ ((s.hint | length > 0) | ternary('   (' ~ s.hint ~ ')', ''))) -%}
+      {%- endfor -%}
+      {{ out }}
+    _stack_https_hint: >-
+      {%- if _stack_domain_mode | bool and not (_stack_acme | bool) -%}
+      {{ ['', 'HTTPS mit eigener CA: Root-Zertifikat auf allen Geräten installieren:',
+          '  ' ~ stack_dir ~ '/caddy/data/caddy/pki/authorities/local/root.crt'] }}
+      {%- elif _stack_domain_mode | bool -%}
+      {{ ['', 'DNS: *.' ~ stack_domain ~ ' muss auf ' ~ stack_host_ip ~ ' zeigen.'] }}
+      {%- elif stack_enable_vaultwarden | bool -%}
+      {{ ['', 'Vaultwarden nutzt ein selbstsigniertes Zertifikat. Für die Apps die CA importieren:',
+          '  ' ~ stack_dir ~ '/caddy/data/caddy/pki/authorities/local/root.crt'] }}
+      {%- else -%}
+      {{ [] }}
+      {%- endif -%}

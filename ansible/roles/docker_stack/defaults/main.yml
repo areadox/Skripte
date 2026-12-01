@@ -1,0 +1,102 @@
+---
+# =============================================================================
+# docker_stack – Standardwerte
+# Alles hier kann im Inventory (host_vars / group_vars) überschrieben werden.
+# =============================================================================
+
+# --- Basis -------------------------------------------------------------------
+stack_dir: /opt/docker_services
+stack_timezone: Europe/Berlin
+# LAN-IP des Servers (für Ports ohne Domain und als Ziel für DNS-Einträge)
+stack_host_ip: "{{ ansible_default_ipv4.address }}"
+# Benutzer, die in die Gruppe "docker" sollen
+stack_docker_users: []
+# UID/GID, unter der Paperless und Heimdall Dateien anlegen
+stack_puid: 1000
+stack_pgid: 1000
+
+# --- Welche Dienste? ---------------------------------------------------------
+stack_enable_portainer: true
+stack_enable_immich: true
+stack_enable_paperless: true
+stack_enable_vaultwarden: true
+stack_enable_heimdall: true
+
+# --- Feste Versionen ---------------------------------------------------------
+# Updates: Version hier (oder im Inventory) hochsetzen, Release-Notes lesen,
+# Playbook erneut ausführen. Nie wieder ungeplante Updates durch ":latest".
+stack_version_portainer: "2.45.4"
+stack_version_immich: "3.4.2"          # bestimmt Compose-Datei + Images von Immich
+stack_version_paperless: "3.5.1"
+stack_version_paperless_postgres: "16.16"  # Major-Version NICHT einfach ändern (Daten-Migration nötig)
+stack_version_paperless_redis: "7.4.12"
+stack_version_vaultwarden: "1.37.5"
+stack_version_heimdall: "v2.8.4-ls376"
+stack_version_caddy: "2.11.9"
+
+# --- Paperless -----------------------------------------------------------------
+stack_paperless_ocr_language: deu+eng
+
+# --- Ports ohne Domain (Zugriff über http(s)://<IP>:<Port>) -------------------
+stack_port_portainer: 9443
+stack_port_immich: 2283
+stack_port_paperless: 8000
+stack_port_vaultwarden: 8443
+stack_port_heimdall: 8081
+
+# --- Internes HTTPS mit Domain -------------------------------------------------
+# Leer lassen = Zugriff über IP + Ports (Vaultwarden mit selbstsigniertem Zertifikat).
+# Gesetzt (z.B. "intern.firma.de") = alle Dienste über https://<sub>.<domain> auf
+# Port 443, die Einzelports werden geschlossen.
+# Voraussetzung: DNS-Eintrag  *.intern.firma.de  ->  stack_host_ip
+# (öffentlich oder im internen DNS/Router).
+stack_domain: ""
+
+# DNS-Anbieter für Let's-Encrypt-Zertifikate per DNS-Challenge (keine offenen
+# Ports nötig, funktioniert auch für rein interne Server):
+#   cloudflare | hetzner | ionos | netcup | desec
+# oder "internal" = eigene Caddy-CA (kein DNS-API nötig, aber Root-Zertifikat
+# muss auf allen Geräten installiert werden).
+stack_dns_provider: internal
+
+# Zugangsdaten des DNS-Anbieters (in Ansible Vault ablegen!), z.B.
+#   cloudflare: { CF_API_TOKEN: "..." }
+#   hetzner:    { HETZNER_API_TOKEN: "..." }
+#   ionos:      { IONOS_API_TOKEN: "präfix.geheimnis" }
+#   netcup:     { NETCUP_CUSTOMER_NUMBER: "...", NETCUP_API_KEY: "...", NETCUP_API_PASSWORD: "..." }
+#   desec:      { DESEC_TOKEN: "..." }
+stack_dns_credentials: {}
+
+# E-Mail für Let's Encrypt (Ablauf-Warnungen)
+stack_acme_email: ""
+
+# Subdomains der Dienste (unter stack_domain)
+stack_subdomain_portainer: portainer
+stack_subdomain_immich: fotos
+stack_subdomain_paperless: dokumente
+stack_subdomain_vaultwarden: vault
+stack_subdomain_heimdall: start
+
+# --- Backup (restic) ---------------------------------------------------------
+stack_backup_enabled: true
+# Ziel-Repository, z.B.
+#   /mnt/backup/restic                         (externe Platte / NAS-Mount)
+#   sftp:backup@nas.firma.lan:/backups/server1
+#   s3:https://s3.eu-central-1.amazonaws.com/bucket/server1
+#   rest:https://user:pass@backup.firma.de/server1
+stack_backup_repository: ""
+# Passwort des restic-Repositorys. PFLICHT, in Ansible Vault ablegen und
+# zusätzlich außerhalb des Servers aufbewahren – ohne Passwort kein Restore!
+stack_backup_password: ""
+# Zusätzliche Umgebungsvariablen für restic (z.B. AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY)
+stack_backup_env: {}
+# Zeitpunkt (systemd OnCalendar)
+stack_backup_schedule: "*-*-* 02:30:00"
+# Aufbewahrung
+stack_backup_keep_daily: 7
+stack_backup_keep_weekly: 4
+stack_backup_keep_monthly: 12
+# Optional: Ping-URL für Überwachung (z.B. healthchecks.io); meldet Start/Erfolg/Fehler
+stack_backup_healthcheck_url: ""
+# Immich-Vorschaubilder und transkodierte Videos sichern? (lassen sich neu erzeugen)
+stack_backup_immich_thumbnails: false

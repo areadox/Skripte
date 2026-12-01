@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Tägliches Backup des Docker-Stacks
+
+[Timer]
+OnCalendar={{ stack_backup_schedule }}
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

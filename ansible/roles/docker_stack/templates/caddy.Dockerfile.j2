@@ -1,0 +1,7 @@
+# {{ ansible_managed }}
+# Caddy {{ stack_version_caddy }} mit DNS-Plugin {{ _stack_dns_providers[stack_dns_provider].module }}
+FROM caddy:{{ stack_version_caddy }}-builder AS builder
+RUN xcaddy build v{{ stack_version_caddy }} --with {{ _stack_dns_providers[stack_dns_provider].module }}
+
+FROM caddy:{{ stack_version_caddy }}
+COPY --from=builder /usr/bin/caddy /usr/bin/caddy

@@ -1,0 +1,59 @@
+---
+- name: Nur Debian/Ubuntu wird unterstützt
+  ansible.builtin.assert:
+    that: ansible_os_family == "Debian"
+    fail_msg: "Dieses Playbook ist für Debian/Ubuntu gedacht (gefunden: {{ ansible_distribution }})."
+    quiet: true
+
+- name: Host-IP prüfen
+  ansible.builtin.assert:
+    that: stack_host_ip is match('^([0-9]{1,3}\.){3}[0-9]{1,3}$')
+    fail_msg: "stack_host_ip ist ungültig ('{{ stack_host_ip }}'). Bitte im Inventory setzen."
+    quiet: true
+
+- name: Domain-Einstellungen prüfen
+  when: _stack_domain_mode | bool
+  block:
+    - name: DNS-Anbieter bekannt?
+      ansible.builtin.assert:
+        that: stack_dns_provider in (_stack_dns_providers.keys() | list + ['internal'])
+        fail_msg: >-
+          Unbekannter stack_dns_provider '{{ stack_dns_provider }}'.
+          Erlaubt: {{ (_stack_dns_providers.keys() | list + ['internal']) | join(', ') }}
+        quiet: true
+
+    - name: Zugangsdaten des DNS-Anbieters vorhanden?
+      ansible.builtin.assert:
+        that: (stack_dns_credentials[item] | default('')) | length > 0
+        fail_msg: >-
+          Für {{ stack_dns_provider }} fehlt stack_dns_credentials.{{ item }}
+          (am besten in Ansible Vault ablegen).
+        quiet: true
+      loop: "{{ _stack_dns_providers[stack_dns_provider].env if _stack_acme | bool else [] }}"
+
+    - name: Zugangsdaten ohne einfache Anführungszeichen?
+      ansible.builtin.assert:
+        that: "\"'\" not in (stack_dns_credentials[item] | string)"
+        fail_msg: "stack_dns_credentials.{{ item }} darf kein ' enthalten."
+        quiet: true
+      loop: "{{ _stack_dns_providers[stack_dns_provider].env if _stack_acme | bool else [] }}"
+      no_log: true
+
+- name: Backup-Einstellungen prüfen
+  when: stack_backup_enabled | bool
+  ansible.builtin.assert:
+    that:
+      - stack_backup_repository | length > 0
+      - stack_backup_password | length >= 12
+    fail_msg: >-
+      Backup ist aktiv, aber stack_backup_repository oder stack_backup_password
+      (mind. 12 Zeichen) fehlt. Entweder setzen oder stack_backup_enabled: false.
+    quiet: true
+
+- name: Alte Compose-Datei der ersten Skriptversion beiseitelegen
+  ansible.builtin.command:
+    cmd: mv {{ item }} {{ item }}.old-{{ ansible_date_time.iso8601_basic_short }}
+    removes: "{{ item }}"
+  loop:
+    - "{{ stack_dir }}/docker-compose.yml"
+    - "{{ stack_dir }}/.env"

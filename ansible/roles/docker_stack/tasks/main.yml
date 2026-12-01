@@ -1,0 +1,30 @@
+---
+- name: Voraussetzungen prüfen
+  ansible.builtin.import_tasks: preflight.yml
+  tags: [always]
+
+- name: Docker installieren
+  ansible.builtin.import_tasks: docker.yml
+  tags: [docker]
+
+- name: Passwörter laden oder erzeugen
+  ansible.builtin.import_tasks: secrets.yml
+  tags: [always]
+
+- name: Dienste (Portainer, Paperless, Vaultwarden, Heimdall, Caddy) einrichten
+  ansible.builtin.import_tasks: stack.yml
+  tags: [stack]
+
+- name: Immich einrichten
+  ansible.builtin.include_tasks: immich.yml
+  when: stack_enable_immich | bool
+  tags: [immich]
+
+- name: Backup einrichten
+  ansible.builtin.include_tasks: backup.yml
+  when: stack_backup_enabled | bool
+  tags: [backup]
+
+- name: Zusammenfassung
+  ansible.builtin.import_tasks: summary.yml
+  tags: [always]

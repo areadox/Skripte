@@ -1,0 +1,67 @@
+# {{ ansible_managed }}
+{% macro proxy(s) -%}
+{% if s.upstream_insecure %}
+reverse_proxy {{ s.upstream }} {
+		transport http {
+			tls_insecure_skip_verify
+		}
+	}
+{%- else %}
+reverse_proxy {{ s.upstream }}
+{%- endif %}
+{%- endmacro %}
+{% if not (_stack_domain_mode | bool) %}
+# Ohne Domain: nur Vaultwarden per HTTPS (selbstsigniert, eigene Caddy-CA)
+{
+	auto_https disable_redirects
+	default_sni {{ stack_host_ip }}
+	skip_install_trust
+}
+
+https://{{ stack_host_ip }}:{{ stack_port_vaultwarden }} {
+	tls internal
+	reverse_proxy vaultwarden:80
+}
+{% elif _stack_acme | bool %}
+# Domain mit Let's-Encrypt-Wildcard-Zertifikat per DNS-Challenge ({{ stack_dns_provider }})
+{% if stack_acme_email | length > 0 %}
+{
+	email {{ stack_acme_email }}
+}
+{% endif %}
+
+*.{{ stack_domain }} {
+	tls {
+		dns {{ _stack_dns_providers[stack_dns_provider].config | replace('\n', '\n\t\t') }}
+		resolvers 1.1.1.1 9.9.9.9
+{% for line in _stack_dns_providers[stack_dns_provider].tls_extra %}
+		{{ line }}
+{% endfor %}
+	}
+
+{% for s in _stack_services if s.enabled | bool %}
+	@{{ s.name }} host {{ s.subdomain }}.{{ stack_domain }}
+	handle @{{ s.name }} {
+		{{ proxy(s) | replace('\n', '\n\t') }}
+	}
+
+{% endfor %}
+	# unbekannte Subdomains abweisen
+	handle {
+		abort
+	}
+}
+{% else %}
+# Domain mit eigener Caddy-CA (Root-Zertifikat auf den Geräten installieren)
+{
+	skip_install_trust
+}
+
+{% for s in _stack_services if s.enabled | bool %}
+{{ s.subdomain }}.{{ stack_domain }} {
+	tls internal
+	{{ proxy(s) }}
+}
+
+{% endfor %}
+{% endif %}

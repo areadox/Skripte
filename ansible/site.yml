@@ -1,0 +1,6 @@
+---
+- name: Docker-Stack einrichten (Portainer, Immich, Paperless, Vaultwarden, Heimdall)
+  hosts: docker_stack
+  become: true
+  roles:
+    - docker_stack

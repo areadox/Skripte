@@ -1,0 +1,56 @@
+---
+- name: Basispakete installieren
+  ansible.builtin.apt:
+    name: [ca-certificates, curl, gnupg]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Alte/inoffizielle Docker-Pakete entfernen
+  ansible.builtin.apt:
+    name: [docker.io, docker-doc, docker-compose, podman-docker, containerd, runc]
+    state: absent
+
+- name: Keyring-Verzeichnis anlegen
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Docker-GPG-Schlüssel herunterladen
+  ansible.builtin.get_url:
+    url: "https://download.docker.com/linux/{{ _stack_docker_distro }}/gpg"
+    dest: /etc/apt/keyrings/docker.asc
+    mode: "0644"
+  vars:
+    _stack_docker_distro: "{{ 'ubuntu' if ansible_distribution == 'Ubuntu' else 'debian' }}"
+
+- name: Docker-Paketquelle eintragen
+  ansible.builtin.apt_repository:
+    repo: >-
+      deb [arch={{ _stack_docker_arch_map[ansible_architecture] | default(ansible_architecture) }}
+      signed-by=/etc/apt/keyrings/docker.asc]
+      https://download.docker.com/linux/{{ _stack_docker_distro }} {{ ansible_distribution_release }} stable
+    filename: docker
+    state: present
+  vars:
+    _stack_docker_distro: "{{ 'ubuntu' if ansible_distribution == 'Ubuntu' else 'debian' }}"
+
+- name: Docker und Compose-Plugin installieren
+  ansible.builtin.apt:
+    name: [docker-ce, docker-ce-cli, containerd.io, docker-buildx-plugin, docker-compose-plugin]
+    state: present
+    update_cache: true
+
+- name: Docker-Dienst starten
+  ansible.builtin.systemd_service:
+    name: docker
+    state: started
+    enabled: true
+
+- name: Benutzer zur Gruppe docker hinzufügen
+  ansible.builtin.user:
+    name: "{{ item }}"
+    groups: docker
+    append: true
+  loop: "{{ stack_docker_users }}"

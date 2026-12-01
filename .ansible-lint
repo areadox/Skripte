@@ -1,0 +1,6 @@
+---
+# Variablen heißen bewusst kurz "stack_*" statt "docker_stack_*"
+skip_list:
+  - var-naming[no-role-prefix]
+exclude_paths:
+  - ansible/examples/

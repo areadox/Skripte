@@ -1,0 +1,12 @@
+---
+# Beispiel für geheime Werte. Kopieren nach
+#   ansible/inventory/group_vars/docker_stack/vault.yml
+# und verschlüsseln:
+#   ansible-vault encrypt inventory/group_vars/docker_stack/vault.yml
+# Playbook dann mit --ask-vault-pass starten.
+#
+# WICHTIG: Das restic-Passwort zusätzlich außerhalb des Servers aufbewahren
+# (Passwortmanager auf einem anderen Gerät, Ausdruck im Tresor ...).
+# Ohne dieses Passwort lässt sich kein Backup wiederherstellen!
+vault_cf_api_token: "hier-cloudflare-token"
+vault_restic_password: "hier-ein-langes-zufälliges-passwort"

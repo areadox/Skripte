@@ -1,0 +1,19 @@
+# {{ ansible_managed }}
+# Ergänzt die Original-Compose-Datei von Immich.
+services:
+  immich-server:
+{% if _stack_domain_mode | bool %}
+    # Kein direkter Port – Zugriff nur über Caddy (https://{{ stack_subdomain_immich }}.{{ stack_domain }})
+    ports: !reset []
+    networks:
+      - default
+      - proxy
+
+networks:
+  proxy:
+    external: true
+    name: docker_services_proxy
+{% else %}
+    ports: !override
+      - "{{ stack_port_immich }}:2283"
+{% endif %}
