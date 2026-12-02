@@ -14,7 +14,7 @@
     dest: /etc/apt/apt.conf.d/20auto-upgrades
     mode: "0644"
     content: |
-      // {{ ansible_managed }}
+      // Von Ansible (docker_stack) verwaltet – Änderungen werden überschrieben
       APT::Periodic::Update-Package-Lists "{{ '1' if stack_enable_auto_updates | bool else '0' }}";
       APT::Periodic::Unattended-Upgrade "{{ '1' if stack_enable_auto_updates | bool else '0' }}";
       APT::Periodic::AutocleanInterval "7";
@@ -24,7 +24,7 @@
     dest: /etc/apt/apt.conf.d/52unattended-upgrades-docker-stack
     mode: "0644"
     content: |
-      // {{ ansible_managed }}
+      // Von Ansible (docker_stack) verwaltet – Änderungen werden überschrieben
       Unattended-Upgrade::Automatic-Reboot "{{ stack_auto_updates_reboot | bool | lower }}";
       Unattended-Upgrade::Automatic-Reboot-Time "{{ stack_auto_updates_reboot_time }}";
       Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";

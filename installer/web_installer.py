@@ -485,7 +485,7 @@ def run_playbook(settings):
     with Run.lock:
         Run.status, Run.lines, Run.current_task = "running", [], "Starte ..."
         Run.started, Run.finished, Run.settings = time.time(), None, settings
-    env = dict(os.environ, ANSIBLE_NOCOLOR="1", ANSIBLE_FORCE_COLOR="0", PYTHONUNBUFFERED="1",
+    env = dict(os.environ, ANSIBLE_NOCOLOR="1", ANSIBLE_FORCE_COLOR="0", PYTHONUNBUFFERED="1", PYTHONWARNINGS="ignore",
                ANSIBLE_LOG_PATH=ARGS.log)
     cmd = [ARGS.playbook, "-i", ARGS.inventory, "site.yml"]
     try:

@@ -353,4 +353,4 @@ fi
 log_info "Starte Playbook (Log: $LOG_FILE) ..."
 touch "$LOG_FILE" && chmod 600 "$LOG_FILE"
 cd "$ANSIBLE_DIR"
-ANSIBLE_LOG_PATH="$LOG_FILE" "$VENV/bin/ansible-playbook" -i "$INVENTORY" site.yml "$@"
+PYTHONWARNINGS=ignore ANSIBLE_LOG_PATH="$LOG_FILE" "$VENV/bin/ansible-playbook" -i "$INVENTORY" site.yml "$@"
