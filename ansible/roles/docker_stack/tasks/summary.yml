@@ -17,7 +17,7 @@
   vars:
     _stack_summary_lines: >-
       {%- set out = [] -%}
-      {%- for s in _stack_services if s.enabled | bool -%}
+      {%- for s in _stack_services_all if s.enabled | bool -%}
         {%- if _stack_domain_mode | bool -%}
           {%- set url = 'https://' ~ s.subdomain ~ '.' ~ stack_domain -%}
         {%- else -%}

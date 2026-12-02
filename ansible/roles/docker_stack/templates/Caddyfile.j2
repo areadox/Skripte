@@ -6,11 +6,16 @@ import login
 {% if s.name == 'help' %}
 root * /srv/hilfe
 	file_server
-{%- elif s.upstream_insecure %}
+{%- elif s.upstream_insecure or (s.rewrite_host | default(false)) %}
 reverse_proxy {{ s.upstream }} {
+{% if s.rewrite_host | default(false) %}
+		header_up Host {upstream_hostport}
+{% endif %}
+{% if s.upstream_insecure %}
 		transport http {
 			tls_insecure_skip_verify
 		}
+{% endif %}
 	}
 {%- else %}
 reverse_proxy {{ s.upstream }}
@@ -37,6 +42,14 @@ https://{{ stack_host_ip }}:{{ stack_port_wg_easy }} {
 	reverse_proxy wg-easy:51821
 }
 {% endif %}
+{% for s in _stack_extra_services %}
+
+# Weiterer Dienst: {{ s.title }}
+https://{{ stack_host_ip }}:{{ s.port }} {
+	tls internal
+	{{ proxy(s) }}
+}
+{% endfor %}
 {% if stack_enable_help | bool %}
 
 # Hilfeseite für die Mitarbeitenden
@@ -72,7 +85,7 @@ http://{{ stack_host_ip }}:{{ stack_port_help }} {
 {% endfor %}
 	}
 
-{% for s in _stack_services if s.enabled | bool %}
+{% for s in _stack_services_all if s.enabled | bool %}
 	@{{ s.name }} host {{ s.subdomain }}.{{ stack_domain }}
 	handle @{{ s.name }} {
 		{{ proxy(s) | replace('\n', '\n\t') }}
@@ -90,7 +103,7 @@ http://{{ stack_host_ip }}:{{ stack_port_help }} {
 	skip_install_trust
 }
 
-{% for s in _stack_services if s.enabled | bool %}
+{% for s in _stack_services_all if s.enabled | bool %}
 {{ s.subdomain }}.{{ stack_domain }} {
 	tls internal
 	{{ proxy(s) }}

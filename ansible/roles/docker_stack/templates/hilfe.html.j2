@@ -3,7 +3,7 @@
 {% set domain_mode = _stack_domain_mode | bool %}
 {% set sso = _stack_sso | bool %}
 {% macro url(name) -%}
-{%- set s = _stack_services | selectattr('name', 'equalto', name) | first -%}
+{%- set s = _stack_services_all | selectattr('name', 'equalto', name) | first -%}
 {%- if domain_mode -%}https://{{ s.subdomain }}.{{ stack_domain }}{%- else -%}{{ s.scheme }}://{{ stack_host_ip }}:{{ s.port }}{%- endif -%}
 {%- endmacro %}
 {% set company = stack_company_name if stack_company_name | length > 0 else 'unsere Firma' %}
@@ -77,6 +77,9 @@
 {% if s.enabled | bool %}
       <a class="tile" href="{{ url(name) }}"><b>{{ s.title }}</b><small>{{ descriptions[name] }}</small></a>
 {% endif %}
+{% endfor %}
+{% for s in _stack_extra_services if s.tile %}
+      <a class="tile" href="{{ url(s.name) }}"><b>{{ s.title | e }}</b><small>{{ (s.description if s.description | length > 0 else 'Weiterer Dienst im Firmennetz') | e }}</small></a>
 {% endfor %}
     </div>
   </section>

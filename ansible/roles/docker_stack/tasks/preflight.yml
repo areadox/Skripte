@@ -51,6 +51,43 @@
       (stack_dns_provider nicht "internal"). Sonst vertrauen die Dienste dem Login nicht.
     quiet: true
 
+- name: Weitere Dienste prüfen
+  when: stack_extra_services | length > 0
+  block:
+    - name: Jeder weitere Dienst braucht Titel und gültige Adresse
+      ansible.builtin.assert:
+        that:
+          - item.title | default('') | length > 0
+          - item.url | default('') is match('^https?://[^\s/]+')
+          - item.login | default('none') in ['none', 'users', 'admins']
+          - (item.login | default('none')) == 'none' or (_stack_sso | bool)
+          - (_stack_domain_mode | bool) or (item.port | default(0) | int) > 1023
+        fail_msg: >-
+          Weiterer Dienst "{{ item.title | default('?') }}": Titel und Adresse (http:// oder https://)
+          sind Pflicht; login nur none/users/admins und nur mit zentralem Login;
+          ohne Domain wird ein freier Port über 1023 gebraucht.
+        quiet: true
+      loop: "{{ stack_extra_services }}"
+      loop_control:
+        label: "{{ item.title | default('?') }}"
+
+    - name: Subdomains und Ports dürfen nicht doppelt vergeben sein
+      vars:
+        _subs: >-
+          {%- set o = [] -%}
+          {%- for sv in _stack_services_all if sv.enabled | bool -%}{%- set _ = o.append(sv.subdomain) -%}{%- endfor -%}
+          {{ o }}
+        _ports: "{{ _stack_extra_services | map(attribute='port') | list }}"
+      ansible.builtin.assert:
+        that:
+          - _subs | length == _subs | unique | length
+          - (_stack_domain_mode | bool) or (_ports | length == _ports | unique | length)
+          - (_stack_domain_mode | bool) or (_ports | intersect(_stack_reserved_ports) | length == 0)
+        fail_msg: >-
+          Bei den weiteren Diensten ist eine Subdomain oder ein Port doppelt vergeben
+          bzw. kollidiert mit einem eingebauten Dienst.
+        quiet: true
+
 - name: VPN-Einstellungen prüfen
   when: stack_enable_wg_easy | bool
   ansible.builtin.assert:

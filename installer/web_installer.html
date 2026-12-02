@@ -64,6 +64,13 @@
   .banner.err { border-color: var(--err); }
   a { color: var(--accent); }
   .copy { font-size: .8rem; padding: 3px 8px; margin-left: 6px; }
+  .extra { border: 1px solid var(--line); border-radius: 8px; padding: 4px 14px 14px; margin: 12px 0; }
+  .extra .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .extra .row > div { flex: 1 1 200px; }
+  .extra .head { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+  .extra .preview { font-weight: 600; }
+  .extra .checks { display: flex; gap: 4px 18px; flex-wrap: wrap; }
+  .extra .checks .check { padding: 4px 0; }
 
   /* ---------- Zugangsdatenblatt (nur beim Drucken sichtbar) ---------- */
   #sheet { display: none; }
@@ -241,7 +248,16 @@
     </section>
 
     <section class="card">
-      <h2>7. Speicherplatz</h2>
+      <h2>7. Weitere Dienste mit HTTPS <span class="hint">(optional)</span></h2>
+      <p class="hint" style="margin-top:0">Geräte und Programme im Netz – z.B. NAS, Drucker, Router oder
+        andere Server – bekommen hier eine sichere HTTPS-Adresse, eine Kachel in Heimdall und einen Eintrag
+        auf der Hilfeseite. Später jederzeit mit <code>sudo ./Docker_stack.sh --web</code> ergänzen.</p>
+      <div id="extras"></div>
+      <button type="button" class="secondary" id="extra_add">+ Weiteren Dienst hinzufügen</button>
+    </section>
+
+    <section class="card">
+      <h2>8. Speicherplatz</h2>
       <div class="disk"><span id="disk_text"></span><span id="disk_need"></span></div>
       <div class="bar" id="disk_bar"><div></div></div>
       <div class="error" data-err="disk"></div>
@@ -357,6 +373,8 @@ function buildForm() {
   $("sso_admin_email").value = s.sso_admin_email || "";
   $("company_name").value = s.company_name || "";
   $("help_contact").value = s.help_contact || "";
+  for (const e of s.extra_services || []) addExtra(e);
+  $("extra_add").addEventListener("click", () => addExtra());
 
   $("smtp_host").value = s.smtp_host || "";
   $("smtp_host").addEventListener("input", updateSmtp);
@@ -378,7 +396,7 @@ function buildForm() {
   sel.addEventListener("change", () => { buildCreds(); updateDisk(); });
 
   $("domain").value = s.domain || "";
-  $("domain").addEventListener("input", () => { updateDomain(); updateDisk(); });
+  $("domain").addEventListener("input", () => { updateDomain(); updateDisk(); updateExtras(); });
   $("acme_email").value = s.acme_email || "";
 
   $("backup_enabled").checked = s.backup_enabled;
@@ -420,10 +438,86 @@ function updateDomain() {
   $("dns_banner").textContent = "DNS-Eintrag nicht vergessen:  *." + (d || "…") + "  →  " + ($("host_ip").value || "IP");
 }
 
+/* ---------- Weitere Dienste ---------- */
+function slugify(t) {
+  return t.toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
+          .replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63);
+}
+
+function usedPorts() {
+  return Array.from(document.querySelectorAll("#extras [data-f=port]")).map((i) => parseInt(i.value, 10)).filter((n) => n);
+}
+
+function addExtra(e = {}) {
+  const box = el("div", {class: "extra"});
+  const field = (f, label, attrs = {}) => {
+    const input = el("input", Object.assign({type: "text", "data-f": f}, attrs));
+    if (e[f] !== undefined) input.value = e[f];
+    const err = el("div", {class: "error", "data-e": f});
+    input.addEventListener("input", () => { err.textContent = ""; });
+    const wrap = el("div", {}, [el("label", {class: "field", text: label}), input, err]);
+    return [wrap, input];
+  };
+  const [wTitle, title] = field("title", "Name", {placeholder: "z.B. NAS"});
+  const [wUrl] = field("url", "Adresse im Netz", {placeholder: "z.B. https://192.168.1.20:5001"});
+  const [wSub, sub] = field("subdomain", "Subdomain", {placeholder: "automatisch aus dem Namen"});
+  const [wPort, port] = field("port", "Port (ohne Domain)", {inputmode: "numeric"});
+  if (!port.value) { let p = 9001; const used = usedPorts(); while (used.includes(p)) p++; port.value = p; }
+  const [wDesc] = field("description", "Beschreibung (für Kachel und Hilfeseite)", {placeholder: "optional"});
+  const login = el("select", {"data-f": "login"});
+  for (const [v, t] of [["none", "kein Login (Gerät hat eigene Anmeldung)"], ["users", "Firmenkonto: alle Benutzer"], ["admins", "Firmenkonto: nur Admins"]]) {
+    login.appendChild(el("option", {value: v, text: t}));
+  }
+  login.value = e.login || "none";
+  const wLogin = el("div", {}, [el("label", {class: "field", text: "Zugriff"}), login, el("div", {class: "error", "data-e": "login"})]);
+  const cb = (f, text, def) => {
+    const c = el("input", {type: "checkbox", "data-f": f}); c.checked = e[f] === undefined ? def : !!e[f];
+    return el("label", {class: "check"}, [c, el("span", {text})]);
+  };
+  const preview = el("span", {class: "preview"});
+  const remove = el("button", {type: "button", class: "secondary copy", text: "Entfernen"});
+  remove.addEventListener("click", () => box.remove());
+  box.appendChild(el("div", {class: "head"}, [preview, remove]));
+  box.appendChild(el("div", {class: "row"}, [wTitle, wUrl]));
+  box.appendChild(el("div", {class: "row"}, [wSub, wPort, wLogin]));
+  box.appendChild(wDesc);
+  box.appendChild(el("div", {class: "checks"}, [
+    cb("insecure", "Zertifikat des Geräts nicht prüfen (selbstsigniert)", false),
+    cb("rewrite_host", "Host-Header des Geräts senden (falls die Seite sonst nicht lädt)", false),
+    cb("tile", "Kachel in Heimdall und Eintrag auf der Hilfeseite", true),
+  ]));
+  const upd = () => {
+    const d = $("domain").value.trim();
+    const sd = sub.value.trim() || slugify(title.value) || "…";
+    preview.textContent = "→ " + (d ? "https://" + sd + "." + d : "https://" + ($("host_ip").value || "IP") + ":" + (port.value || "…"));
+    wSub.classList.toggle("hidden", !d);
+    wPort.classList.toggle("hidden", !!d);
+    login.disabled = !$("svc_sso").checked;
+    if (login.disabled) login.value = "none";
+  };
+  box._upd = upd;
+  for (const i of [title, sub, port]) i.addEventListener("input", upd);
+  $("extras").appendChild(box);
+  upd();
+}
+
+function updateExtras() {
+  document.querySelectorAll("#extras .extra").forEach((b) => b._upd && b._upd());
+}
+
+function collectExtras() {
+  return Array.from(document.querySelectorAll("#extras .extra")).map((b) => {
+    const o = {};
+    b.querySelectorAll("[data-f]").forEach((i) => { o[i.dataset.f] = i.type === "checkbox" ? i.checked : i.value; });
+    return o;
+  });
+}
+
 function updateOps() {
   show("vpn_options", $("svc_wg_easy").checked);
   show("sso_options", $("svc_sso").checked);
   show("help_options", $("svc_help").checked);
+  updateExtras();
 }
 
 function updateSmtp() {
@@ -476,6 +570,7 @@ function collect() {
     sso_admin_email: $("sso_admin_email").value,
     company_name: $("company_name").value,
     help_contact: $("help_contact").value,
+    extra_services: collectExtras(),
     smtp_host: $("smtp_host").value,
     smtp_port: $("smtp_port").value,
     smtp_security: $("smtp_security").value,
@@ -487,8 +582,16 @@ function collect() {
 }
 
 function showErrors(errors) {
-  document.querySelectorAll("[data-err]").forEach((e) => { e.textContent = ""; });
+  document.querySelectorAll("[data-err], [data-e]").forEach((e) => { e.textContent = ""; });
   let first = null;
+  const rows = document.querySelectorAll("#extras .extra");
+  for (const [k, v] of Object.entries(errors || {})) {
+    const m = /^extra_(\d+)_(\w+)$/.exec(k);
+    if (m && rows[+m[1]]) {
+      const box = rows[+m[1]].querySelector(`[data-e="${m[2]}"]`);
+      if (box) { box.textContent = v; first = first || box; }
+    }
+  }
   for (const [k, v] of Object.entries(errors || {})) {
     const box = document.querySelector(`[data-err="${k}"]`);
     if (box) { box.textContent = v; first = first || box; }
@@ -622,6 +725,8 @@ function buildSheet(res) {
     } else if (c) {
       access.appendChild(document.createTextNode((c.user || "admin") + " / "));
       access.appendChild(el("span", {class: "mono pw", text: c.value || "siehe .secrets"}));
+    } else if (u.extra) {
+      access.textContent = u.login === "none" ? "eigene Anmeldung des Geräts" : "Firmenkonto" + (u.login === "admins" ? " (nur Admins)" : "");
     } else if (firstVisit.includes(u.name)) {
       access.appendChild(document.createTextNode("beim 1. Aufruf angelegt:"));
       access.appendChild(el("div", {class: "fill"}));

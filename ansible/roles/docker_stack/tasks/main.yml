@@ -12,7 +12,10 @@
   tags: [always]
 
 - name: Zentrales Login vorbereiten
-  ansible.builtin.include_tasks: sso.yml
+  ansible.builtin.include_tasks:
+    file: sso.yml
+    apply:
+      tags: [sso, stack]
   when: _stack_sso | bool
   tags: [sso, stack]
 
@@ -25,12 +28,18 @@
   tags: [stack]
 
 - name: AdGuard Home einrichten
-  ansible.builtin.include_tasks: adguard.yml
+  ansible.builtin.include_tasks:
+    file: adguard.yml
+    apply:
+      tags: [adguard]
   when: stack_enable_adguard | bool
   tags: [adguard]
 
 - name: Immich einrichten
-  ansible.builtin.include_tasks: immich.yml
+  ansible.builtin.include_tasks:
+    file: immich.yml
+    apply:
+      tags: [immich]
   when: stack_enable_immich | bool
   tags: [immich]
 
@@ -44,12 +53,18 @@
   tags: [immich]
 
 - name: Zentrales Login einrichten (Benutzer, Portainer, Immich)
-  ansible.builtin.include_tasks: sso_apps.yml
+  ansible.builtin.include_tasks:
+    file: sso_apps.yml
+    apply:
+      tags: [sso]
   when: _stack_sso | bool
   tags: [sso]
 
 - name: Kacheln in Heimdall anlegen
-  ansible.builtin.include_tasks: heimdall_tiles.yml
+  ansible.builtin.include_tasks:
+    file: heimdall_tiles.yml
+    apply:
+      tags: [heimdall]
   when: stack_enable_heimdall | bool
   tags: [heimdall]
 
@@ -58,7 +73,10 @@
   tags: [updates]
 
 - name: Backup einrichten
-  ansible.builtin.include_tasks: backup.yml
+  ansible.builtin.include_tasks:
+    file: backup.yml
+    apply:
+      tags: [backup]
   when: stack_backup_enabled | bool
   tags: [backup]
 

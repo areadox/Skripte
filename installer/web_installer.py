@@ -86,8 +86,22 @@ MANAGED_KEYS = {
     "stack_backup_password", "stack_backup_healthcheck_url", "stack_vpn_host",
     "stack_smtp_host", "stack_smtp_port", "stack_smtp_security", "stack_smtp_username",
     "stack_smtp_password", "stack_smtp_from", "stack_notify_email",
-    "stack_sso_admin_email", "stack_company_name", "stack_help_contact",
+    "stack_sso_admin_email", "stack_company_name", "stack_help_contact", "stack_extra_services",
 } | {f"stack_enable_{sv[0]}" for sv in SERVICES}
+
+# Subdomains und Ports der eingebauten Dienste (für die Prüfung der weiteren Dienste)
+RESERVED_SUBDOMAINS = {sv[3] for sv in SERVICES if sv[3]} | {"login", "benutzer"}
+RESERVED_PORTS = {22, 53, 80, 443, 3003, 3004, 9443, 2283, 8000, 8443, 8081, 3001, 51820, 51821, 3000, 8082, 17170}
+RE_URL = re.compile(r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/\S*)?$")
+RE_SUBDOMAIN = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def slugify(text):
+    text = text.lower()
+    for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
+        text = text.replace(a, b)
+    return re.sub(r"[^a-z0-9-]+", "-", text).strip("-")[:63] or "dienst"
+
 
 RE_HOST = re.compile(r"^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 
@@ -205,6 +219,7 @@ def current_settings():
         "sso_admin_email": hv.get("stack_sso_admin_email", ""),
         "company_name": hv.get("stack_company_name", ""),
         "help_contact": hv.get("stack_help_contact", ""),
+        "extra_services": hv.get("stack_extra_services") or [],
         "domain": hv.get("stack_domain", ""),
         "dns_provider": hv.get("stack_dns_provider", "cloudflare") if hv.get("stack_domain") else "cloudflare",
         "dns_credentials_saved": sorted(k for k, v in creds.items() if v),
@@ -307,6 +322,50 @@ def validate(data):
     s["company_name"] = str(data.get("company_name", "")).strip()[:80]
     s["help_contact"] = str(data.get("help_contact", "")).strip()[:500]
 
+    # Weitere Dienste mit internem HTTPS
+    extras, subs, ports = [], set(), set()
+    for i, e in enumerate((data.get("extra_services") or [])[:50]):
+        x = {"title": str(e.get("title", "")).strip()[:60], "url": str(e.get("url", "")).strip()}
+        if not x["title"]:
+            errors[f"extra_{i}_title"] = "Name fehlt."
+        if not RE_URL.match(x["url"]):
+            errors[f"extra_{i}_url"] = "Adresse wie http://192.168.1.20 oder https://nas.lan:5001 angeben."
+        x["subdomain"] = slugify(str(e.get("subdomain", "")).strip() or x["title"])
+        if not RE_SUBDOMAIN.match(x["subdomain"]):
+            errors[f"extra_{i}_subdomain"] = "Nur Kleinbuchstaben, Ziffern und Bindestrich."
+        elif x["subdomain"] in RESERVED_SUBDOMAINS or x["subdomain"] in subs:
+            errors[f"extra_{i}_subdomain"] = "Schon vergeben."
+        subs.add(x["subdomain"])
+        port_raw = str(e.get("port", "")).strip()
+        if port_raw:
+            try:
+                x["port"] = int(port_raw)
+                if not 1024 <= x["port"] <= 65535:
+                    raise ValueError
+            except ValueError:
+                errors[f"extra_{i}_port"] = "Port zwischen 1024 und 65535."
+                x["port"] = 0
+            if x.get("port") and (x["port"] in RESERVED_PORTS or x["port"] in ports):
+                errors[f"extra_{i}_port"] = "Port schon belegt."
+            ports.add(x.get("port"))
+        elif not domain:
+            errors[f"extra_{i}_port"] = "Ohne Domain wird ein Port gebraucht (z.B. 9001)."
+        x["login"] = e.get("login", "none") if e.get("login") in ("none", "users", "admins") else "none"
+        if x["login"] != "none" and not s["services"].get("sso"):
+            errors[f"extra_{i}_login"] = "Login-Schutz geht nur mit zentralem Login (Abschnitt 3)."
+        for key in ("insecure", "rewrite_host"):
+            if e.get(key):
+                x[key] = True
+        if not e.get("tile", True):
+            x["tile"] = False
+        desc = str(e.get("description", "")).strip()[:120]
+        if desc:
+            x["description"] = desc
+        if x["login"] == "none":
+            del x["login"]
+        extras.append(x)
+    s["extra_services"] = extras
+
     s["backup_enabled"] = bool(data.get("backup_enabled"))
     if s["backup_enabled"]:
         repo = str(data.get("backup_repository", "")).strip()
@@ -362,6 +421,8 @@ def save_inventory(s):
             hv[f"stack_enable_{name}"] = enabled
     if s["services"].get("wg_easy"):
         hv["stack_vpn_host"] = s["vpn_host"]
+    if s.get("extra_services"):
+        hv["stack_extra_services"] = s["extra_services"]
     for key in ("sso_admin_email", "company_name", "help_contact"):
         if s.get(key):
             hv[f"stack_{key}"] = s[key]
@@ -448,6 +509,10 @@ def result_info():
             continue
         url = f"https://{sub}.{s['domain']}" if s.get("domain") else f"{scheme}://{s['host_ip']}:{port}"
         urls.append({"name": name, "title": title, "url": url})
+    for e in s.get("extra_services", []):
+        url = f"https://{e['subdomain']}.{s['domain']}" if s.get("domain") else f"https://{s['host_ip']}:{e.get('port')}"
+        urls.append({"name": "extra_" + e["subdomain"], "title": e["title"], "url": url, "extra": True,
+                     "login": e.get("login", "none")})
     if s.get("services", {}).get("sso") and s.get("domain"):
         urls.insert(0, {"name": "authelia", "title": "Mein Konto (Login)",
                         "url": f"https://login.{s['domain']}"})

@@ -33,6 +33,62 @@ Einzelne Dienste lassen sich ab- oder anschalten, z. B. mit `stack_enable_immich
 
 ---
 
+## Schnellstart
+
+Auf einem frisch installierten Debian- oder Ubuntu-Server, als Benutzer mit sudo-Rechten:
+
+**Mit einem Befehl.** Er aktualisiert das System, installiert git, holt das Repository nach `/opt/docker-stack-setup` und startet den Web-Installer:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/areadox/Skripte/main/install.sh | sudo bash
+```
+
+Danach erscheint im Terminal ein Link zum Web-Installer. Den öffnest du im Browser eines anderen Geräts im selben Netz.
+
+Lieber mit der Abfrage im Terminal statt im Browser:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/areadox/Skripte/main/install.sh | sudo bash -s -- --terminal
+```
+
+> Ein Befehl der Form `curl … | sudo bash` führt ein Skript aus dem Internet mit Root-Rechten aus. Wer es vorher lesen will, lädt es zuerst herunter, schaut es sich an und startet es dann:
+> ```bash
+> curl -fsSLO https://raw.githubusercontent.com/areadox/Skripte/main/install.sh && less install.sh
+> ```
+> ```bash
+> sudo bash install.sh
+> ```
+
+**Oder Schritt für Schritt:**
+
+1. System aktualisieren:
+   ```bash
+   sudo apt update && sudo apt full-upgrade -y
+   ```
+2. git installieren:
+   ```bash
+   sudo apt install -y git
+   ```
+3. Repository holen:
+   ```bash
+   git clone https://github.com/areadox/Skripte.git
+   ```
+   ```bash
+   cd Skripte
+   ```
+4. Installer starten, im Browser:
+   ```bash
+   sudo ./Docker_stack.sh --web
+   ```
+   oder mit der Abfrage im Terminal:
+   ```bash
+   sudo ./Docker_stack.sh
+   ```
+
+Hat das System-Update einen neuen Kernel eingespielt, starte den Server nach der Installation einmal neu (`sudo reboot`). Die Dienste starten danach automatisch.
+
+---
+
 ## Hardware-Voraussetzungen
 
 | | ohne Immich | mit Immich |
@@ -156,6 +212,46 @@ Caddy holt dann ein **Wildcard-Zertifikat** von Let's Encrypt und verlängert es
 | `internal` | keine. Caddy nutzt eine eigene CA, deren Root-Zertifikat auf alle Geräte muss. |
 
 **Anbieter ohne DNS-API** (z. B. Strato): Nimm `internal`. Alternativ kannst du die Domain zu einem unterstützten DNS-Anbieter umziehen (Cloudflare ist kostenlos).
+
+### Weitere Dienste mit HTTPS (NAS, Drucker, Router …)
+
+Über denselben Caddy bekommen auch **andere Geräte und Programme im Netz** eine HTTPS-Adresse:
+
+- **mit Domain:** `https://<subdomain>.<domain>`, z. B. `https://nas.intern.firma.de`, mit demselben Wildcard-Zertifikat
+- **ohne Domain:** `https://<IP-des-Servers>:<Port>`, z. B. `https://192.168.1.10:9001`, mit dem Zertifikat der eigenen CA
+
+Dazu kommen auf Wunsch eine **Kachel in Heimdall**, ein **Eintrag auf der Hilfeseite** und, wenn das zentrale Login aktiv ist, ein **Login-Schutz** (alle Benutzer oder nur Admins).
+
+**Im Web-Installer** (`sudo ./Docker_stack.sh --web`, Abschnitt *Weitere Dienste mit HTTPS*) legst du Dienste an, änderst oder entfernst sie. Die Adresse, unter der der Dienst später erreichbar ist, siehst du direkt als Vorschau. Beim Speichern wird alles neu eingerichtet. Die anderen Einstellungen bleiben dabei unverändert.
+
+**Oder im Inventory nachliefern**, z. B. in `ansible/inventory/local.yml`:
+
+```yaml
+          stack_extra_services:
+            - title: NAS
+              url: https://192.168.1.20:5001   # Adresse des Geräts im Netz
+              subdomain: nas                   # mit Domain
+              port: 9001                       # ohne Domain
+              insecure: true                   # Gerät hat selbstsigniertes Zertifikat
+              login: admins                    # none | users | admins (nur mit zentralem Login)
+              description: Dateiablage
+            - title: Drucker Büro
+              url: http://192.168.1.30
+              port: 9002
+              rewrite_host: true               # falls die Seite sonst nicht lädt
+```
+
+Danach `sudo ./Docker_stack.sh` ausführen. Schneller geht es, wenn nur Proxy, Login, Hilfeseite und Kacheln aktualisiert werden sollen:
+
+```bash
+sudo ./Docker_stack.sh --tags stack,sso,help,heimdall
+```
+
+**Hinweise:**
+- Die Adresse des Geräts muss vom Server aus erreichbar sein. Nimm eine feste IP oder einen Namen, den der Server auflösen kann, und nicht `localhost`.
+- **Mit Domain** braucht es keinen eigenen DNS-Eintrag pro Gerät: Der Wildcard-Eintrag `*.<domain>` deckt alle Subdomains ab.
+- **Ohne Domain** werden die Ports `9001`, `9002` usw. geöffnet. Bereits belegte Ports lehnt der Installer ab.
+- Löschst du einen Dienst, wird er aus Caddy und vom Login entfernt. Eine schon angelegte Heimdall-Kachel bleibt stehen und lässt sich in Heimdall löschen.
 
 ---
 

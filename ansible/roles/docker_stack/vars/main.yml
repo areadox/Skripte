@@ -7,7 +7,7 @@ _stack_acme: "{{ (stack_domain | length > 0) and stack_dns_provider != 'internal
 # Caddy läuft, wenn eine Domain gesetzt ist, oder ohne Domain als HTTPS-Proxy für Vaultwarden
 _stack_caddy_enabled: >-
   {{ (stack_domain | length > 0) or (stack_enable_vaultwarden | bool) or (stack_enable_wg_easy | bool)
-     or (stack_enable_help | bool) }}
+     or (stack_enable_help | bool) or (stack_extra_services | length > 0) }}
 
 # Zentrales Login nur mit Domain und echtem Zertifikat
 _stack_sso: "{{ (stack_enable_sso | bool) and (stack_domain | length > 0) and stack_dns_provider != 'internal' }}"
@@ -292,3 +292,37 @@ _stack_oidc_clients:
     pkce: true
     auth_method: client_secret_post
     grant_types: [authorization_code]
+
+# Weitere Dienste (stack_extra_services) in dasselbe Format wie _stack_services bringen
+_stack_extra_services: >-
+  {%- set out = [] -%}
+  {%- for e in stack_extra_services -%}
+  {%- set slug = (e.subdomain | default(e.title | default('dienst')) | lower
+                  | replace('ä', 'ae') | replace('ö', 'oe') | replace('ü', 'ue') | replace('ß', 'ss')
+                  | regex_replace('[^a-z0-9-]+', '-') | trim('-')) -%}
+  {%- set login = e.login | default('none') -%}
+  {%- set _ = out.append({
+        'name': 'extra_' ~ slug,
+        'title': e.title | default(slug),
+        'enabled': true,
+        'subdomain': slug,
+        'upstream': e.url,
+        'upstream_insecure': e.insecure | default(false) | bool,
+        'rewrite_host': e.rewrite_host | default(false) | bool,
+        'port': e.port | default(0) | int,
+        'scheme': 'https',
+        'hint': '',
+        'sso': 'forward' if login in ['users', 'admins'] else 'none',
+        'admin_only': login == 'admins',
+        'tile': e.tile | default(true) | bool,
+        'description': e.description | default(''),
+        'extra': true,
+      }) -%}
+  {%- endfor -%}
+  {{ out }}
+
+# Alle Dienste, die über Caddy erreichbar sind (eingebaute + weitere)
+_stack_services_all: "{{ _stack_services + _stack_extra_services }}"
+
+# Ports, die ohne Domain schon belegt sind (für die Prüfung der weiteren Dienste)
+_stack_reserved_ports: [22, 53, 80, 443, 3003, 3004, 9443, 2283, 8000, 8443, 8081, 3001, 51820, 51821, 3000, 8082, 17170]

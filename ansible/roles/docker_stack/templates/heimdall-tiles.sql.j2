@@ -15,6 +15,13 @@ INSERT INTO items (title, colour, url, description, pinned, "order", type, user_
   WHERE NOT EXISTS (SELECT 1 FROM items WHERE url = '{{ url }}');
 {% endif %}
 {% endfor %}
+-- weitere Dienste
+{% for s in _stack_extra_services if s.tile %}
+{% set url = ('https://' ~ s.subdomain ~ '.' ~ stack_domain) if domain_mode else ('https://' ~ stack_host_ip ~ ':' ~ s.port) %}
+INSERT INTO items (title, colour, url, description, pinned, "order", type, user_id, created_at, updated_at)
+  SELECT '{{ s.title | replace("'", "''") }}', '#6b7280', '{{ url }}', NULL, 1, {{ 100 + loop.index }}, 0, 0, datetime('now'), datetime('now')
+  WHERE NOT EXISTS (SELECT 1 FROM items WHERE url = '{{ url }}');
+{% endfor %}
 -- neue Kacheln der Startseite (Tag 0) zuordnen
 INSERT INTO item_tag (item_id, tag_id, created_at, updated_at)
   SELECT id, 0, datetime('now'), datetime('now') FROM items

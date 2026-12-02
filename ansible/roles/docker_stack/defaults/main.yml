@@ -180,3 +180,21 @@ stack_sso_two_factor: true
 # Wird auf der Hilfeseite als Ansprechpartner angezeigt (Name, Telefon, E-Mail)
 stack_help_contact: ""
 stack_company_name: ""
+
+# --- Weitere Dienste mit internem HTTPS ---------------------------------------
+# Beliebige Geräte/Programme im Netz (NAS, Drucker, Router, andere Server …)
+# bekommen über Caddy eine HTTPS-Adresse – mit Domain unter https://<subdomain>.<domain>,
+# ohne Domain unter https://<IP-dieses-Servers>:<port>.
+# Am bequemsten im Web-Installer pflegen (sudo ./Docker_stack.sh --web).
+#
+# stack_extra_services:
+#   - title: NAS                         # Anzeigename
+#     url: https://192.168.1.20:5001     # Adresse des Geräts im Netz (http:// oder https://)
+#     subdomain: nas                     # mit Domain -> https://nas.<domain>
+#     port: 9001                         # ohne Domain -> https://<IP>:9001
+#     insecure: true                     # Gerät hat selbstsigniertes Zertifikat
+#     rewrite_host: false                # Host-Header des Geräts senden (falls die Seite sonst nicht lädt)
+#     login: admins                      # none | users | admins (nur mit zentralem Login)
+#     tile: true                         # Kachel in Heimdall und Eintrag auf der Hilfeseite
+#     description: Dateiablage           # Kurzbeschreibung für Kachel/Hilfeseite
+stack_extra_services: []

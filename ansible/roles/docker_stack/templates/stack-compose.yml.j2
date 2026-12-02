@@ -349,6 +349,9 @@ services:
 {% if stack_enable_help | bool %}
       - "{{ stack_port_help }}:{{ stack_port_help }}"
 {% endif %}
+{% for s in _stack_extra_services %}
+      - "{{ s.port }}:{{ s.port }}"   # {{ s.title }}
+{% endfor %}
 {% endif %}
 {% if domain_mode and stack_enable_immich | bool %}
     networks:
