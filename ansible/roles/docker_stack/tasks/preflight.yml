@@ -11,6 +11,14 @@
     fail_msg: "stack_host_ip ist ungültig ('{{ stack_host_ip }}'). Bitte im Inventory setzen."
     quiet: true
 
+- name: Prüfen, ob die Server-IP per DHCP vergeben ist
+  ansible.builtin.shell:
+    cmd: set -o pipefail; ip -4 -o addr show | grep -F " {{ stack_host_ip }}/" | grep -c dynamic || true
+    executable: /bin/bash
+  register: _stack_ip_dhcp
+  changed_when: false
+  check_mode: false
+
 - name: Domain-Einstellungen prüfen
   when: _stack_domain_mode | bool
   block:

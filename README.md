@@ -185,6 +185,26 @@ Alle Einstellungen mit Erklärung findest du in [`ansible/roles/docker_stack/def
 
 ---
 
+## Feste IP: was nötig ist und was nicht
+
+| | Muss fest sein? |
+|---|---|
+| **Interne IP des Servers** (z. B. `192.168.1.10`) | **ja**, per Reservierung im Router |
+| Öffentliche IP des Anschlusses, für das interne HTTPS | nein |
+| Öffentliche IP des Anschlusses, für das VPN | nein, aber dann ein DynDNS-Name |
+
+**Interne IP des Servers:** Sie steckt in den Adressen ohne Domain, im DNS-Eintrag `*.<domain>`, im AdGuard-DNS, in der Verbindung der Dienste zum Login, auf der Hilfeseite und in den Heimdall-Kacheln. Vergibt der Router per DHCP eine andere IP, ist nichts mehr erreichbar. Deshalb reservierst du die IP **im Router fest für den Server**:
+- **Fritzbox:** *Heimnetz → Netzwerk → Gerät bearbeiten → „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“*
+- **Andere Router:** „DHCP-Reservierung“ oder „statische Zuordnung“
+
+Alternativ stellst du die IP direkt im Server fest ein, unter Ubuntu mit netplan. Bezieht der Server seine IP per DHCP, warnen Installer und Playbook. Hat sich die IP doch einmal geändert: Installer erneut ausführen, neue IP eintragen und den DNS-Eintrag anpassen.
+
+**Öffentliche IP, internes HTTPS:** Das Zertifikat kommt über die **DNS-Challenge**. Let's Encrypt kontaktiert den Server dabei nicht, es braucht weder Portfreigabe noch feste öffentliche IP. Das funktioniert auch an DSL- oder Kabelanschlüssen mit wechselnder IP und hinter DS-Lite oder CGNAT.
+
+**Öffentliche IP, VPN:** Die Geräte brauchen von unterwegs eine Adresse, die immer auf den aktuellen Anschluss zeigt. Ohne feste IP nimmst du einen **DynDNS-Namen**, z. B. MyFRITZ! oder deSEC. Hinter DS-Lite oder CGNAT, also ohne eigene öffentliche IPv4, funktioniert das VPN nicht. Dann hilft z. B. ein Business-Anschluss oder ein Wechsel zu „Dual Stack“ beim Anbieter.
+
+---
+
 ## Internes HTTPS mit Firmen-Domain
 
 Beispiel: Die Firma besitzt `firma.de`, und die Dienste sollen unter `*.intern.firma.de` erreichbar sein.
@@ -331,7 +351,7 @@ Sicherheitsupdates der Distribution werden täglich per `unattended-upgrades` ei
 
 ### VPN (wg-easy)
 
-1. **Öffentliche Adresse:** Der Server braucht eine Adresse, unter der er von außen erreichbar ist (`stack_vpn_host`). Das ist entweder eine feste IP oder ein DynDNS-Name, z. B. über die Fritzbox (MyFRITZ!) oder einen DynDNS-Dienst.
+1. **Öffentliche Adresse:** Der Server braucht eine Adresse, unter der er von außen erreichbar ist (`stack_vpn_host`). Das ist entweder eine feste IP oder ein DynDNS-Name, z. B. über die Fritzbox (MyFRITZ!) oder einen DynDNS-Dienst. Siehe auch [Feste IP](#feste-ip-was-nötig-ist-und-was-nicht).
 2. **Portfreigabe:** Am Router UDP-Port **51820** auf die IP des Servers weiterleiten.
 3. **Geräte anlegen:** In der VPN-Oberfläche (Benutzer `admin`) legst du pro Gerät einen Zugang an. Auf dem Handy scannst du den QR-Code mit der WireGuard-App, am PC importierst du die Konfigurationsdatei.
 

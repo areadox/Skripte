@@ -85,8 +85,13 @@ run_setup() {
     local detected_ip host_ip
     detected_ip=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}' || true)
     [[ -z "$detected_ip" ]] && detected_ip=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
+    echo "Diese IP muss fest bleiben (Adressen, Zertifikate, DNS und Login hängen daran)."
+    echo "Bitte im Router für diesen Server reservieren (\"DHCP-Reservierung\", Fritzbox: \"immer die gleiche IPv4-Adresse zuweisen\")."
     ask host_ip "IP-Adresse dieses Servers im Netzwerk" "$detected_ip"
     [[ "$host_ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || log_error "Ungültige IP: $host_ip"
+    if ip -4 -o addr show 2>/dev/null | grep " $host_ip/" | grep -q dynamic; then
+        log_warning "Die IP $host_ip kommt per DHCP vom Router – ohne Reservierung kann sie sich ändern!"
+    fi
 
     # --- Dienste ---
     local svc enable_lines=""
@@ -109,6 +114,8 @@ run_setup() {
     if ask_yn "  VPN (WireGuard) für Zugriff von unterwegs? Braucht Portfreigabe am Router." n; then
         enable_lines+="          stack_enable_wg_easy: true"$'\n'
         while [[ -z "$vpn_host" ]]; do
+            echo "    Ohne feste öffentliche IP einen DynDNS-Namen nehmen (z.B. MyFRITZ!, deSEC)."
+            echo "    Hinter DS-Lite/CGNAT (keine eigene öffentliche IPv4) funktioniert das VPN nicht."
             ask vpn_host "    Öffentliche Adresse des Servers (DynDNS-Name oder feste IP)" ""
         done
         enable_lines+="          stack_vpn_host: $(yq "$vpn_host")"$'\n'

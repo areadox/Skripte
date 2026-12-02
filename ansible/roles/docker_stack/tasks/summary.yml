@@ -40,6 +40,10 @@
       {%- endif -%}
     _stack_extra_hints: >-
       {%- set out = [] -%}
+      {%- if (_stack_ip_dhcp.stdout | default('0') | int) > 0 -%}
+        {%- set _ = out.extend(['', 'ACHTUNG: Die Server-IP ' ~ stack_host_ip ~ ' kommt per DHCP vom Router. Bitte dort fest'
+            ~ ' reservieren ("DHCP-Reservierung"), sonst ist nach einer IP-Änderung nichts mehr erreichbar.']) -%}
+      {%- endif -%}
       {%- if stack_enable_wg_easy | bool -%}
         {%- set _ = out.extend(['', 'VPN: Am Router UDP-Port ' ~ stack_vpn_port ~ ' auf ' ~ stack_host_ip
             ~ ' weiterleiten. Geräte in der VPN-Oberfläche anlegen (QR-Code für die WireGuard-App).']) -%}

@@ -121,6 +121,10 @@
       <label class="field" for="host_ip">IP-Adresse dieses Servers im Netzwerk</label>
       <input type="text" id="host_ip" inputmode="decimal">
       <div class="error" data-err="host_ip"></div>
+      <div class="banner" id="ip_hint">Diese IP muss <b>fest</b> bleiben – Adressen, Zertifikate, DNS und Login hängen
+        daran. Reserviere sie im Router für diesen Server (Fritzbox: <i>Heimnetz → Netzwerk → Gerät bearbeiten →
+        „Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen“</i>; andere Router: „DHCP-Reservierung“).
+        <span id="ip_dhcp"></span></div>
     </section>
 
     <section class="card">
@@ -150,7 +154,9 @@
         <label class="field" for="vpn_host">Öffentliche Adresse des Servers (für das VPN)</label>
         <input type="text" id="vpn_host" placeholder="z.B. firma.dyndns.org oder feste IP">
         <p class="hint">Unter dieser Adresse verbinden sich die Geräte von außen. Am Router UDP-Port
-          <code>51820</code> auf diesen Server weiterleiten.</p>
+          <code>51820</code> auf diesen Server weiterleiten. <b>Keine feste öffentliche IP?</b> Dann einen
+          DynDNS-Namen nehmen, z.B. MyFRITZ! (Fritzbox) oder deSEC. Hinter DS-Lite/CGNAT (keine eigene
+          öffentliche IPv4) funktioniert das VPN nicht.</p>
         <div class="error" data-err="vpn_host"></div>
       </div>
     </section>
@@ -358,6 +364,7 @@ function show(id, on) { $(id).classList.toggle("hidden", !on); }
 function buildForm() {
   const s = INFO.settings;
   $("host_ip").value = s.host_ip || "";
+  if (INFO.ip_dynamic) $("ip_dhcp").innerHTML = "<br><b>Achtung:</b> Der Server hat seine IP gerade per DHCP vom Router bekommen – ohne Reservierung kann sie sich ändern.";
 
   for (const x of INFO.services) {
     const cb = el("input", {type: "checkbox", id: "svc_" + x.name});

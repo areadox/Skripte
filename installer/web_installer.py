@@ -122,6 +122,15 @@ def detect_ip():
         return ""
 
 
+def ip_is_dynamic(ip):
+    """True, wenn die IP per DHCP bezogen wurde (Kennzeichen "dynamic" in "ip addr")."""
+    try:
+        out = subprocess.run(["ip", "-4", "-o", "addr", "show"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return any(f" {ip}/" in line and "dynamic" in line for line in out.splitlines())
+
+
 def free_gb():
     path = "/var/lib/docker" if os.path.isdir("/var/lib/docker") else "/var/lib"
     return shutil.disk_usage(path).free // (1024 ** 3)
@@ -667,6 +676,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "providers": [{"id": k, "title": v[0], "keys": v[1]} for k, v in DNS_PROVIDERS.items()],
                 "disk": {"free_gb": free_gb(), "reserve_gb": DISK_RESERVE_GB, "missing": groups},
                 "first_install": not os.path.isfile(os.path.join(STACK_DIR, ".secrets")),
+                "ip_dynamic": ip_is_dynamic(settings["host_ip"]),
                 "status": Run.status,
             })
         if url.path == "/api/progress":
