@@ -136,6 +136,7 @@
     <section class="card">
       <h2>3. Betrieb &amp; Sicherheit</h2>
       <div id="services_ops"></div>
+      <div class="error" data-err="services_ops"></div>
       <div id="sso_options" class="hidden">
         <label class="field" for="sso_admin_email">E-Mail-Adresse des ersten Admin-Kontos (it-admin)</label>
         <input type="email" id="sso_admin_email" placeholder="leer = it-admin@&lt;Domain&gt;">
@@ -167,6 +168,21 @@
       <input type="text" id="domain" placeholder="z.B. intern.firma.de – leer lassen für Zugriff über IP und Ports">
       <div class="error" data-err="domain"></div>
       <p class="hint" id="domain_hint">Die Dienste sind dann z.B. unter <code>https://vault.intern.firma.de</code> erreichbar.</p>
+
+      <div id="proxy_box">
+        <label class="check"><input type="checkbox" id="proxy_on">
+          <span>HTTPS stellt ein anderer Server bereit (z.B. das Werkzeug „interne-https“)
+            <small>Der Stack bleibt ohne eigene Domain; die Adressen in Paperless, Vaultwarden, Hilfeseite und Kacheln
+            zeigen auf die Domain des anderen Servers. Dort mit „Dienste aus Docker-Stack übernehmen“ einlesen.</small></span></label>
+        <div id="proxy_opts" class="hidden">
+          <label class="field" for="proxy_domain">Domain des anderen Servers</label>
+          <input type="text" id="proxy_domain" placeholder="z.B. intranet.firma.de">
+          <div class="error" data-err="proxy_domain"></div>
+          <label class="field" for="proxy_ip">IP des anderen Servers <span class="hint">(optional – damit AdGuard/Pi-hole die Namen dorthin auflösen)</span></label>
+          <input type="text" id="proxy_ip" inputmode="decimal">
+          <div class="error" data-err="proxy_ip"></div>
+        </div>
+      </div>
 
       <div id="domain_options" class="hidden">
         <label class="field" for="dns_provider">Zertifikat über</label>
@@ -412,6 +428,10 @@ function buildForm() {
   $("domain").value = s.domain || "";
   $("domain").addEventListener("input", () => { updateDomain(); updateDisk(); updateExtras(); });
   $("acme_email").value = s.acme_email || "";
+  $("proxy_on").checked = !!s.proxy_domain;
+  $("proxy_domain").value = s.proxy_domain || "";
+  $("proxy_ip").value = s.proxy_ip || "";
+  $("proxy_on").addEventListener("change", updateDomain);
   $("dns_auto_update").checked = !!s.dns_auto_update;
   $("dns_auto_update").addEventListener("change", updateDomain);
 
@@ -450,6 +470,8 @@ function buildCreds() {
 
 function updateDomain() {
   const d = $("domain").value.trim();
+  show("proxy_box", d.length === 0);
+  show("proxy_opts", d.length === 0 && $("proxy_on").checked);
   show("domain_options", d.length > 0);
   show("domain_hint", d.length === 0);
   const auto = $("dns_auto_update").checked && $("dns_provider").value !== "internal";
@@ -585,6 +607,8 @@ function collect() {
     dns_credentials: creds,
     acme_email: $("acme_email").value,
     dns_auto_update: $("dns_auto_update").checked,
+    proxy_domain: $("proxy_on").checked ? $("proxy_domain").value : "",
+    proxy_ip: $("proxy_on").checked ? $("proxy_ip").value : "",
     backup_enabled: $("backup_enabled").checked,
     backup_repository: $("backup_repository").value,
     backup_password_auto: $("backup_password_auto").checked,

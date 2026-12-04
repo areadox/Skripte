@@ -1,0 +1,18 @@
+{# Liste der Dienste für interne-https ("Dienste aus Docker-Stack übernehmen").
+   Enthält nur Adressen, keine Passwörter. Direkte Adressen über IP und Port. #}
+{%- set out = [] -%}
+{%- for s in _stack_services_all if s.enabled | bool and s.name not in ['authelia', 'lldap'] -%}
+{%- set extra = s.extra | default(false) -%}
+{%- set url = ('https://' if extra else s.scheme ~ '://') ~ stack_host_ip ~ ':' ~ s.port -%}
+{#- Caddy-Seiten ohne Domain (Vaultwarden, VPN, Hilfe, weitere Dienste) hören nur auf die IP als Host-Namen -#}
+{%- set via_caddy = extra or s.name in ['vaultwarden', 'wg_easy', 'help'] -%}
+{%- set _ = out.append({
+      'title': s.title,
+      'url': url,
+      'subdomain': s.subdomain,
+      'insecure': (url.startswith('https://')),
+      'rewrite_host': via_caddy,
+      'description': (s.description | default('')) if extra else '',
+    }) -%}
+{%- endfor -%}
+{{ {'source': 'docker-stack', 'host': stack_host_ip, 'proxy_domain': stack_proxy_domain, 'services': out} | to_nice_json }}

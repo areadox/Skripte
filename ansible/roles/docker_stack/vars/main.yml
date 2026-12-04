@@ -20,7 +20,13 @@ _stack_ldap_base_dn: "dc={{ stack_domain.split('.') | join(',dc=') }}"
 
 _stack_vpn_dns: >-
   {{ stack_vpn_dns if stack_vpn_dns | length > 0
-     else (stack_host_ip if stack_enable_adguard | bool else '1.1.1.1') }}
+     else (stack_host_ip if (stack_enable_adguard | bool or stack_enable_pihole | bool) else '1.1.1.1') }}
+
+# Öffentliche Domain der Dienste: eigene Domain oder die des externen Proxys
+_stack_public_domain: "{{ stack_domain if stack_domain | length > 0 else stack_proxy_domain }}"
+_stack_proxy_mode: "{{ stack_domain | length == 0 and stack_proxy_domain | length > 0 }}"
+# Ziel-IP für *.<Domain> im eigenen DNS (AdGuard/Pi-hole)
+_stack_dns_target: "{{ stack_proxy_ip if (_stack_proxy_mode | bool and stack_proxy_ip | length > 0) else stack_host_ip }}"
 
 _stack_smtp_enabled: "{{ stack_smtp_host | length > 0 }}"
 
@@ -168,6 +174,17 @@ _stack_services:
 
 # Passwörter, die erzeugt und in {{ stack_dir }}/.secrets gespeichert werden
 # (gleiches Format wie das frühere Bash-Skript -> bestehende Installationen bleiben gültig)
+  - name: pihole
+    sso: forward
+    admin_only: true
+    title: Pi-hole
+    enabled: "{{ stack_enable_pihole }}"
+    subdomain: "{{ stack_subdomain_pihole }}"
+    upstream: pihole:80
+    upstream_insecure: false
+    port: "{{ stack_port_pihole }}"
+    scheme: http
+    hint: "Passwort: PIHOLE_PASSWORD in .secrets"
   - name: authelia
     sso: none
     admin_only: false
@@ -212,6 +229,7 @@ _stack_secret_names:
   - IMMICH_DB_PASSWORD
   - ADGUARD_PASSWORD
   - WG_EASY_PASSWORD
+  - PIHOLE_PASSWORD
   - LLDAP_JWT_SECRET
   - LLDAP_KEY_SEED
   - LLDAP_ADMIN_PASSWORD
@@ -339,4 +357,4 @@ _stack_extra_services: >-
 _stack_services_all: "{{ _stack_services + _stack_extra_services }}"
 
 # Ports, die ohne Domain schon belegt sind (für die Prüfung der weiteren Dienste)
-_stack_reserved_ports: [22, 53, 80, 443, 3003, 3004, 9443, 2283, 8000, 8443, 8081, 3001, 51820, 51821, 3000, 8082, 17170]
+_stack_reserved_ports: [22, 53, 80, 443, 3003, 3004, 9443, 2283, 8000, 8443, 8081, 3001, 51820, 51821, 3000, 8082, 8090, 17170]

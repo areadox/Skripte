@@ -63,6 +63,9 @@ services:
       USERMAP_GID: "{{ stack_pgid }}"
 {% if domain_mode %}
       PAPERLESS_URL: https://{{ stack_subdomain_paperless }}.{{ stack_domain }}
+{% elif _stack_proxy_mode | bool %}
+      # HTTPS über externen Proxy
+      PAPERLESS_URL: https://{{ stack_subdomain_paperless }}.{{ stack_proxy_domain }}
 {% else %}
       PAPERLESS_URL: http://{{ stack_host_ip }}:{{ stack_port_paperless }}
 {% endif %}
@@ -132,6 +135,8 @@ services:
     environment:
 {% if domain_mode %}
       DOMAIN: https://{{ stack_subdomain_vaultwarden }}.{{ stack_domain }}
+{% elif _stack_proxy_mode | bool %}
+      DOMAIN: https://{{ stack_subdomain_vaultwarden }}.{{ stack_proxy_domain }}
 {% else %}
       DOMAIN: https://{{ stack_host_ip }}:{{ stack_port_vaultwarden }}
 {% endif %}
@@ -258,6 +263,31 @@ services:
       net.ipv4.ip_forward: "1"
       net.ipv4.conf.all.src_valid_mark: "1"
 {{ diun() }}{{ login_host() }}
+{% endif %}
+{% if stack_enable_pihole | bool %}
+  pihole:
+    image: pihole/pihole:{{ stack_version_pihole }}
+    container_name: pihole
+    restart: unless-stopped
+    environment:
+      TZ: {{ stack_timezone }}
+      FTLCONF_webserver_api_password: ${PIHOLE_PASSWORD}
+      FTLCONF_webserver_port: "80"
+      FTLCONF_dns_listeningMode: ALL
+      FTLCONF_dns_upstreams: "{{ stack_pihole_upstreams }}"
+{% if _stack_public_domain | length > 0 %}
+      # *.{{ _stack_public_domain }} zeigt im Netz auf {{ _stack_dns_target }}
+      FTLCONF_misc_dnsmasq_lines: "address=/{{ _stack_public_domain }}/{{ _stack_dns_target }}"
+{% endif %}
+    volumes:
+      - {{ stack_dir }}/pihole/etc-pihole:/etc/pihole
+    ports:
+      - "{{ stack_host_ip }}:53:53/udp"
+      - "{{ stack_host_ip }}:53:53/tcp"
+{% if not domain_mode %}
+      - "{{ stack_port_pihole }}:80"
+{% endif %}
+{{ diun() }}
 {% endif %}
 {% if stack_enable_adguard | bool %}
   adguard:

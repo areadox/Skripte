@@ -122,10 +122,12 @@ run_setup() {
     fi
     if ask_yn "  AdGuard Home (interner DNS-Server mit Werbefilter)?" n; then
         enable_lines+="          stack_enable_adguard: true"$'\n'
+    elif ask_yn "  Pi-hole (DNS-Server mit Werbefilter, Alternative zu AdGuard)?" n; then
+        enable_lines+="          stack_enable_pihole: true"$'\n'
     fi
 
     # --- Domain / HTTPS ---
-    local domain="" provider="internal" email="" cred_lines="" key value ddns=false
+    local domain="" provider="internal" email="" cred_lines="" key value ddns=false proxy_lines=""
     echo
     echo "Interne Domain für HTTPS, z.B. intern.firma.de (Dienste dann unter"
     echo "https://vault.intern.firma.de usw.). Leer lassen = Zugriff über IP und Ports."
@@ -165,6 +167,18 @@ run_setup() {
             log_info "Der DNS-Eintrag *.$domain wird automatisch auf die aktuelle Server-IP gesetzt."
         else
             log_warning "Denk an den DNS-Eintrag:  *.$domain  ->  $host_ip"
+        fi
+    else
+        echo
+        if ask_yn "Stellt ein anderer Server (z.B. das Werkzeug interne-https) das HTTPS bereit?" n; then
+            local proxy_domain="" proxy_ip=""
+            while [[ -z "$proxy_domain" ]]; do
+                ask proxy_domain "  Domain des anderen Servers (z.B. intranet.firma.de)" ""
+            done
+            ask proxy_ip "  IP des anderen Servers (optional, für AdGuard/Pi-hole)" ""
+            proxy_lines="          stack_proxy_domain: $(yq "$proxy_domain")"$'\n'
+            [[ -n "$proxy_ip" ]] && proxy_lines+="          stack_proxy_ip: $(yq "$proxy_ip")"$'\n'
+            log_info "Danach in interne-https den Knopf 'Dienste aus Docker-Stack übernehmen' mit $host_ip:8082 nutzen."
         fi
     fi
 
@@ -262,6 +276,7 @@ run_setup() {
         echo "          stack_host_ip: $(yq "$host_ip")"
         [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]] && echo "          stack_docker_users: [$(yq "$SUDO_USER")]"
         printf '%s' "$enable_lines"
+        printf '%s' "$proxy_lines"
         printf '%s' "$smtp_lines"
         printf '%s' "$sso_lines"
         printf '%s' "$help_lines"

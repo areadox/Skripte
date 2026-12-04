@@ -26,6 +26,7 @@ stack_enable_uptime_kuma: true      # Überwachung + Benachrichtigung
 stack_enable_diun: true             # meldet neue Image-Versionen (installiert nichts)
 stack_enable_wg_easy: false         # VPN – braucht stack_vpn_host + Portfreigabe am Router
 stack_enable_adguard: false         # interner DNS + Werbefilter
+stack_enable_pihole: false          # Alternative zu AdGuard: Pi-hole (nicht beide zugleich)
 stack_enable_auto_updates: true     # automatische Sicherheitsupdates des Betriebssystems
 stack_enable_sso: false             # zentrales Login (Authelia + LLDAP) – braucht Domain mit Let's Encrypt
 stack_enable_help: true             # Hilfeseite für die Mitarbeitenden (+ Kacheln in Heimdall)
@@ -45,6 +46,7 @@ stack_version_uptime_kuma: "2.5.13"
 stack_version_diun: "4.34.0"
 stack_version_wg_easy: "15.5.0"
 stack_version_adguard: "v1.0.0"
+stack_version_pihole: "2026.11.0"
 stack_version_authelia: "4.39.28"
 stack_version_lldap: "v0.6.3"
 
@@ -60,6 +62,7 @@ stack_port_heimdall: 8081
 stack_port_uptime_kuma: 3001
 stack_port_wg_easy: 51821           # Web-Oberfläche (HTTPS über Caddy)
 stack_port_adguard: 3000
+stack_port_pihole: 8090
 stack_port_help: 8082
 
 # --- Internes HTTPS mit Domain -------------------------------------------------
@@ -97,6 +100,7 @@ stack_subdomain_heimdall: start
 stack_subdomain_uptime_kuma: status
 stack_subdomain_wg_easy: vpn
 stack_subdomain_adguard: dns
+stack_subdomain_pihole: pihole
 stack_subdomain_authelia: login
 stack_subdomain_lldap: benutzer
 stack_subdomain_help: hilfe
@@ -210,3 +214,17 @@ stack_dns_auto_update: false
 stack_dns_zone: ""
 # Netzwerkkarte, deren IP verwendet wird (leer = die mit der Standardroute)
 stack_dns_interface: ""
+
+# --- Pi-hole -------------------------------------------------------------------------
+# Upstream-DNS-Server (mit ; getrennt)
+stack_pihole_upstreams: "9.9.9.9;149.112.112.112"
+
+# --- HTTPS über einen externen Proxy (z.B. das Werkzeug "interne-https") ------------
+# Läuft der Stack ohne eigene Domain und ein anderer Server stellt die Dienste per
+# HTTPS bereit, hier dessen Domain eintragen (z.B. intranet.firma.de). Dann stimmen
+# die Adressen in Paperless, Vaultwarden, Hilfeseite, Kacheln und Zugangsdaten, und
+# unter http://<IP>:<Hilfe-Port>/dienste.json steht eine Liste der Dienste, die
+# interne-https mit einem Klick übernimmt.
+stack_proxy_domain: ""
+# IP des Proxy-Servers – damit AdGuard/Pi-hole im Stack *.<stack_proxy_domain> dorthin auflösen
+stack_proxy_ip: ""

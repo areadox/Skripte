@@ -27,6 +27,7 @@
     - { path: wg-easy, mode: "0700", when: "{{ stack_enable_wg_easy }}" }
     - { path: adguard/work, when: "{{ stack_enable_adguard }}" }
     - { path: adguard/conf, mode: "0700", when: "{{ stack_enable_adguard }}" }
+    - { path: pihole/etc-pihole, when: "{{ stack_enable_pihole }}" }
   when: item.when | default(true) | bool
   loop_control:
     label: "{{ item.path }}"

@@ -21,6 +21,7 @@ Richtet auf einem Debian- oder Ubuntu-Server per Ansible diese Dienste ein:
 | Automatische Sicherheitsupdates | Updates des Betriebssystems | – | – | an |
 | VPN (wg-easy) | Zugriff von unterwegs | `https://<IP>:51821` | `https://vpn.<domain>` | aus |
 | AdGuard Home | interner DNS mit Werbefilter | `http://<IP>:3000` | `https://dns.<domain>` | aus |
+| Pi-hole | interner DNS mit Werbefilter (Alternative zu AdGuard) | `http://<IP>:8090/admin` | `https://pihole.<domain>/admin` | aus |
 | Zentrales Login (Authelia + LLDAP) | ein Firmenkonto mit Zwei-Faktor für alle Dienste | – | `https://login.<domain>`, `https://benutzer.<domain>` | aus |
 | Hilfeseite | Anleitung für die Mitarbeitenden, Kacheln in Heimdall | `http://<IP>:8082` | `https://hilfe.<domain>` | an |
 
@@ -387,6 +388,20 @@ Sicherheitsupdates der Distribution werden täglich per `unattended-upgrades` ei
 AdGuard Home wird automatisch eingerichtet, mit dem Admin-Konto aus `.secrets`. Ist eine Domain gesetzt, zeigt `*.<domain>` intern automatisch auf den Server. Damit alle Geräte AdGuard nutzen, trägst du im **Router in den DHCP-Einstellungen die IP des Servers als DNS-Server** ein. VPN-Geräte nutzen AdGuard automatisch.
 
 > Fällt der Server aus, funktioniert die Namensauflösung im Netz nicht mehr. Trag im Router zusätzlich einen zweiten DNS-Server ein, z. B. den Router selbst, wenn das bei deinem Router möglich ist.
+
+### Pi-hole (Alternative zu AdGuard Home)
+
+Wahlweise statt AdGuard Home (`stack_enable_pihole: true`, nicht beide zugleich). Das Passwort für die Weboberfläche steht als `PIHOLE_PASSWORD` in `.secrets` und auf dem Zugangsdatenblatt. Ist eine Domain gesetzt oder „HTTPS über externen Proxy“ aktiv, zeigt `*.<domain>` im Pi-hole automatisch auf den richtigen Server. Damit alle Geräte Pi-hole nutzen, trägst du im **Router die IP des Servers als DNS-Server** ein. Die Upstream-Server stellst du über `stack_pihole_upstreams` ein, Standard ist Quad9.
+
+### HTTPS über das Werkzeug „interne-https“
+
+Statt einer eigenen Domain im Stack kann auch das eigenständige Werkzeug [`interne-https`](interne-https/README.md) auf einem anderen Server das HTTPS übernehmen:
+
+- Im Web-Installer bei der Domain nichts eintragen und **„HTTPS stellt ein anderer Server bereit“** ankreuzen, dazu dessen Domain angeben. Im Inventory heißt das `stack_proxy_domain` (optional `stack_proxy_ip`).
+- Der Stack veröffentlicht dann unter `http://<IP>:8082/dienste.json` eine Liste seiner Dienste. Sie enthält keine Passwörter.
+- In interne-https mit **„Dienste aus Docker-Stack übernehmen“** einlesen.
+
+Details: [interne-https/README.md](interne-https/README.md#mit-dem-docker-stack-aus-diesem-repository-verbinden). Das zentrale Login braucht weiterhin eine eigene Domain im Stack.
 
 ### Zentrales Login (Authelia + LLDAP)
 

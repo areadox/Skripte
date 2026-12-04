@@ -2,7 +2,7 @@
 # Authelia {{ stack_version_authelia }} – zentrales Login für {{ stack_domain }}
 # Enthält Geheimnisse – nur für root lesbar.
 {% set factor = _stack_sso_factor %}
-{% set svc = (_stack_services | selectattr('name', 'in', ['heimdall', 'uptime_kuma', 'adguard']) | list)
+{% set svc = (_stack_services | selectattr('name', 'in', ['heimdall', 'uptime_kuma', 'adguard', 'pihole']) | list)
              + (_stack_extra_services | selectattr('sso', 'equalto', 'forward') | list) %}
 ---
 theme: auto

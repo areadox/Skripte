@@ -109,6 +109,12 @@
       "{{ _stack_dns_zone }}" liegen (sonst stack_dns_zone setzen).
     quiet: true
 
+- name: Nur ein DNS-Filter gleichzeitig
+  ansible.builtin.assert:
+    that: not (stack_enable_adguard | bool and stack_enable_pihole | bool)
+    fail_msg: "AdGuard Home und Pi-hole belegen beide Port 53 – bitte nur einen von beiden aktivieren."
+    quiet: true
+
 - name: VPN-Einstellungen prüfen
   when: stack_enable_wg_easy | bool
   ansible.builtin.assert:

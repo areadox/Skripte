@@ -13,3 +13,10 @@
         src: hilfe.html.j2
         dest: "{{ stack_dir }}/hilfe/index.html"
         mode: "0644"
+
+    - name: Liste der Dienste für interne-https veröffentlichen
+      ansible.builtin.template:
+        src: dienste.json.j2
+        dest: "{{ stack_dir }}/hilfe/dienste.json"
+        mode: "0644"
+      when: not (_stack_domain_mode | bool)

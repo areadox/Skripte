@@ -45,7 +45,7 @@
   no_log: true
 
 - name: Interne DNS-Einträge für die Domain
-  when: _stack_domain_mode | bool
+  when: _stack_public_domain | length > 0
   block:
     - name: Vorhandene DNS-Umschreibungen lesen
       ansible.builtin.uri:
@@ -65,11 +65,11 @@
         password: "{{ stack_secrets.ADGUARD_PASSWORD }}"
         force_basic_auth: true
         body_format: json
-        body: { domain: "{{ item }}", answer: "{{ stack_host_ip }}", enabled: true }
+        body: { domain: "{{ item }}", answer: "{{ _stack_dns_target }}", enabled: true }
         status_code: [200]
-      loop: ["*.{{ stack_domain }}", "{{ stack_domain }}"]
+      loop: ["*.{{ _stack_public_domain }}", "{{ _stack_public_domain }}"]
       when: >-
         (_stack_adguard_rewrites.json | default([]) | selectattr('domain', 'equalto', item)
-         | selectattr('answer', 'equalto', stack_host_ip) | list | length) == 0
+         | selectattr('answer', 'equalto', _stack_dns_target) | list | length) == 0
       changed_when: true
       no_log: true

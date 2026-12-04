@@ -18,8 +18,8 @@
     _stack_summary_lines: >-
       {%- set out = [] -%}
       {%- for s in _stack_services_all if s.enabled | bool -%}
-        {%- if _stack_domain_mode | bool -%}
-          {%- set url = 'https://' ~ s.subdomain ~ '.' ~ stack_domain -%}
+        {%- if _stack_public_domain | length > 0 -%}
+          {%- set url = 'https://' ~ s.subdomain ~ '.' ~ _stack_public_domain -%}
         {%- else -%}
           {%- set url = s.scheme ~ '://' ~ stack_host_ip ~ ':' ~ s.port -%}
         {%- endif -%}
@@ -42,13 +42,18 @@
       {%- endif -%}
     _stack_extra_hints: >-
       {%- set out = [] -%}
-      {%- if (_stack_ip_dhcp.stdout | default('0') | int) > 0 and (not (_stack_ddns | bool) or stack_enable_adguard | bool) -%}
+      {%- if (_stack_ip_dhcp.stdout | default('0') | int) > 0 and (not (_stack_ddns | bool) or stack_enable_adguard | bool or stack_enable_pihole | bool) -%}
         {%- set _ = out.extend(['', 'ACHTUNG: Die Server-IP ' ~ stack_host_ip ~ ' kommt per DHCP vom Router. Bitte dort fest'
             ~ ' reservieren ("DHCP-Reservierung"), sonst ist nach einer IP-Änderung nichts mehr erreichbar.']) -%}
       {%- endif -%}
       {%- if stack_enable_wg_easy | bool -%}
         {%- set _ = out.extend(['', 'VPN: Am Router UDP-Port ' ~ stack_vpn_port ~ ' auf ' ~ stack_host_ip
             ~ ' weiterleiten. Geräte in der VPN-Oberfläche anlegen (QR-Code für die WireGuard-App).']) -%}
+      {%- endif -%}
+      {%- if _stack_proxy_mode | bool -%}
+        {%- set _ = out.extend(['', 'HTTPS über externen Proxy (' ~ stack_proxy_domain ~ '): Dienste dort übernehmen – in interne-https'
+            ~ ' „Dienste aus Docker-Stack übernehmen“ mit Adresse ' ~ stack_host_ip ~ ':' ~ stack_port_help
+            ~ ' (Liste: http://' ~ stack_host_ip ~ ':' ~ stack_port_help ~ '/dienste.json).']) -%}
       {%- endif -%}
       {%- if _stack_sso | bool -%}
         {%- set _ = out.extend(['', 'Zentrales Login: ' ~ _stack_sso_url ~ ' – Benutzer ' ~ stack_sso_admin_user
@@ -57,6 +62,10 @@
       {%- endif -%}
       {%- if stack_enable_sso | bool and not (_stack_sso | bool) -%}
         {%- set _ = out.extend(['', 'Zentrales Login ist NICHT aktiv: braucht stack_domain und einen DNS-Anbieter mit API.']) -%}
+      {%- endif -%}
+      {%- if stack_enable_pihole | bool -%}
+        {%- set _ = out.extend(['', 'DNS: Im Router (DHCP) ' ~ stack_host_ip
+            ~ ' als DNS-Server eintragen, damit alle Geräte Pi-hole nutzen.']) -%}
       {%- endif -%}
       {%- if stack_enable_adguard | bool -%}
         {%- set _ = out.extend(['', 'DNS: Im Router (DHCP) ' ~ stack_host_ip

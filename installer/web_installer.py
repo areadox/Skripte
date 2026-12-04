@@ -58,6 +58,8 @@ SERVICES = [
      "vpn", 51821, "https", "ops", False),
     ("adguard", "AdGuard Home", "Interner DNS-Server mit Werbefilter – im Router als DNS eintragen",
      "dns", 3000, "http", "ops", False),
+    ("pihole", "Pi-hole", "Alternative zu AdGuard: DNS-Server mit Werbefilter – im Router als DNS eintragen",
+     "pihole", 8090, "http", "ops", False),
     ("sso", "Zentrales Login", "Ein Firmenkonto mit Zwei-Faktor für alle Dienste (braucht Domain mit Let's Encrypt)",
      None, None, None, "ops", False),
     ("help", "Hilfeseite", "Anleitung für die Mitarbeitenden, mit Kacheln in Heimdall",
@@ -87,11 +89,12 @@ MANAGED_KEYS = {
     "stack_smtp_host", "stack_smtp_port", "stack_smtp_security", "stack_smtp_username",
     "stack_smtp_password", "stack_smtp_from", "stack_notify_email",
     "stack_sso_admin_email", "stack_company_name", "stack_help_contact", "stack_extra_services",
+    "stack_proxy_domain", "stack_proxy_ip",
 } | {f"stack_enable_{sv[0]}" for sv in SERVICES}
 
 # Subdomains und Ports der eingebauten Dienste (für die Prüfung der weiteren Dienste)
 RESERVED_SUBDOMAINS = {sv[3] for sv in SERVICES if sv[3]} | {"login", "benutzer"}
-RESERVED_PORTS = {22, 53, 80, 443, 3003, 3004, 9443, 2283, 8000, 8443, 8081, 3001, 51820, 51821, 3000, 8082, 17170}
+RESERVED_PORTS = {22, 53, 80, 443, 3003, 3004, 9443, 2283, 8000, 8443, 8081, 3001, 51820, 51821, 3000, 8082, 8090, 17170}
 RE_URL = re.compile(r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/\S*)?$")
 RE_SUBDOMAIN = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 
@@ -234,6 +237,8 @@ def current_settings():
         "dns_credentials_saved": sorted(k for k, v in creds.items() if v),
         "acme_email": hv.get("stack_acme_email", ""),
         "dns_auto_update": bool(hv.get("stack_dns_auto_update", False)),
+        "proxy_domain": hv.get("stack_proxy_domain", ""),
+        "proxy_ip": hv.get("stack_proxy_ip", ""),
         "backup_enabled": bool(hv.get("stack_backup_enabled", True)),
         "backup_repository": hv.get("stack_backup_repository", "") or "/var/backups/restic",
         "backup_password_saved": bool(hv.get("stack_backup_password")),
@@ -293,7 +298,21 @@ def validate(data):
         if s["notify_email"] and not RE_EMAIL.match(s["notify_email"]):
             errors["notify_email"] = "Ungültige E-Mail-Adresse."
 
+    if s["services"].get("adguard") and s["services"].get("pihole"):
+        errors["services_ops"] = "AdGuard Home und Pi-hole bitte nicht zusammen – beide sind DNS-Server (Port 53)."
+
     domain = str(data.get("domain", "")).strip().lower().rstrip(".")
+    # HTTPS über externen Proxy (nur ohne eigene Domain)
+    s["proxy_domain"] = "" if domain else str(data.get("proxy_domain", "")).strip().lower().rstrip(".")
+    s["proxy_ip"] = str(data.get("proxy_ip", "")).strip() if s["proxy_domain"] else ""
+    if s["proxy_domain"] and not RE_DOMAIN.match(s["proxy_domain"]):
+        errors["proxy_domain"] = "Domain wie intranet.firma.de angeben."
+    if s["proxy_ip"]:
+        try:
+            if ipaddress.ip_address(s["proxy_ip"]).version != 4:
+                raise ValueError
+        except ValueError:
+            errors["proxy_ip"] = "IPv4-Adresse des Proxy-Servers."
     s["domain"] = domain
     if domain:
         if not RE_DOMAIN.match(domain):
@@ -451,6 +470,10 @@ def save_inventory(s):
             hv["stack_acme_email"] = s["acme_email"]
         if s.get("dns_auto_update"):
             hv["stack_dns_auto_update"] = True
+    if s.get("proxy_domain"):
+        hv["stack_proxy_domain"] = s["proxy_domain"]
+        if s.get("proxy_ip"):
+            hv["stack_proxy_ip"] = s["proxy_ip"]
     hv["stack_backup_enabled"] = s["backup_enabled"]
     if s["backup_enabled"]:
         hv["stack_backup_repository"] = s["backup_repository"]
@@ -520,10 +543,12 @@ def result_info():
     for name, title, _desc, sub, port, scheme, _group, _default in SERVICES:
         if not s.get("services", {}).get(name) or sub is None:
             continue
-        url = f"https://{sub}.{s['domain']}" if s.get("domain") else f"{scheme}://{s['host_ip']}:{port}"
+        public = s.get("domain") or s.get("proxy_domain")
+        url = f"https://{sub}.{public}" if public else f"{scheme}://{s['host_ip']}:{port}"
         urls.append({"name": name, "title": title, "url": url})
     for e in s.get("extra_services", []):
-        url = f"https://{e['subdomain']}.{s['domain']}" if s.get("domain") else f"https://{s['host_ip']}:{e.get('port')}"
+        public = s.get("domain") or s.get("proxy_domain")
+        url = f"https://{e['subdomain']}.{public}" if public else f"https://{s['host_ip']}:{e.get('port')}"
         urls.append({"name": "extra_" + e["subdomain"], "title": e["title"], "url": url, "extra": True,
                      "login": e.get("login", "none")})
     if s.get("services", {}).get("sso") and s.get("domain"):
@@ -541,6 +566,8 @@ def result_info():
         creds.append({"service": "wg_easy", "user": "admin", "label": "VPN-Oberfläche (Benutzer admin)", "value": sec.get("WG_EASY_PASSWORD", "")})
     if s.get("services", {}).get("adguard"):
         creds.append({"service": "adguard", "user": "admin", "label": "AdGuard Home (Benutzer admin)", "value": sec.get("ADGUARD_PASSWORD", "")})
+    if s.get("services", {}).get("pihole"):
+        creds.append({"service": "pihole", "user": "", "label": "Pi-hole (nur Passwort)", "value": sec.get("PIHOLE_PASSWORD", "")})
     if s.get("services", {}).get("sso"):
         admin_mail = s.get("sso_admin_email") or f"it-admin@{s.get('domain')}"
         creds.insert(0, {"service": "authelia", "user": "it-admin", "label": "Firmen-Login: it-admin (Startpasswort)",
@@ -568,8 +595,11 @@ def result_info():
     if s.get("services", {}).get("wg_easy"):
         hints.append(f"VPN: Am Router UDP-Port 51820 auf {s.get('host_ip')} weiterleiten. Geräte in der "
                      "VPN-Oberfläche anlegen und per QR-Code in der WireGuard-App einrichten.")
-    if s.get("services", {}).get("adguard"):
+    if s.get("services", {}).get("adguard") or s.get("services", {}).get("pihole"):
         hints.append(f"DNS: Im Router (DHCP-Einstellungen) {s.get('host_ip')} als DNS-Server eintragen.")
+    if s.get("proxy_domain"):
+        hints.append(f"HTTPS über externen Proxy: In interne-https „Dienste aus Docker-Stack übernehmen“ mit der Adresse "
+                     f"{s.get('host_ip')}:8082 klicken.")
     if s.get("services", {}).get("sso"):
         hints.append("Zentrales Login: Mit it-admin und dem Startpasswort anmelden, Zwei-Faktor einrichten und "
                      "Passwort ändern. Mitarbeitende in der Benutzerverwaltung anlegen (Gruppe „benutzer“, "
