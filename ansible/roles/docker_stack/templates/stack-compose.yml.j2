@@ -3,13 +3,9 @@
 {% set domain_mode = _stack_domain_mode | bool %}
 {% set smtp = _stack_smtp_enabled | bool %}
 {% set sso = _stack_sso | bool %}
-{# Dienste, die das Login per OIDC nutzen, erreichen es über Caddy auf dem Server –
-   unabhängig davon, wie der DNS im Netz eingerichtet ist #}
+{# Dienste, die das Login per OIDC nutzen, erreichen es über einen Netzwerk-Alias
+   von Caddy – unabhängig vom DNS im Netz und von der IP des Servers #}
 {% macro login_host() -%}
-{% if sso %}
-    extra_hosts:
-      - "{{ stack_subdomain_authelia }}.{{ stack_domain }}:{{ stack_host_ip }}"
-{% endif %}
 {%- endmacro %}
 {# Diun: Dienst auf neue Versionen überwachen (Standard: neuere SemVer-Tags) #}
 {% macro diun(mode='', include='') -%}
@@ -318,7 +314,7 @@ services:
     # Caddy mit DNS-Plugin für {{ stack_dns_provider }} (wird lokal gebaut)
     build:
       context: {{ stack_dir }}/caddy
-    image: docker-stack-caddy:{{ stack_version_caddy }}-{{ stack_dns_provider }}
+    image: {{ _stack_caddy_image }}
 {% else %}
     image: caddy:{{ stack_version_caddy }}
 {% endif %}
@@ -353,11 +349,41 @@ services:
       - "{{ s.port }}:{{ s.port }}"   # {{ s.title }}
 {% endfor %}
 {% endif %}
-{% if domain_mode and stack_enable_immich | bool %}
+{% if domain_mode %}
     networks:
-      - default
-      - proxy
+      default:
+{% if sso %}
+        aliases:
+          - {{ stack_subdomain_authelia }}.{{ stack_domain }}
 {% endif %}
+{% if stack_enable_immich | bool %}
+      proxy:
+{% if sso %}
+        aliases:
+          - {{ stack_subdomain_authelia }}.{{ stack_domain }}
+{% endif %}
+{% endif %}
+{% endif %}
+
+{% endif %}
+{% if _stack_ddns | bool %}
+  dyndns:
+    # gleiches Caddy-Image, nur mit DynDNS-Funktion; im Netz des Servers, damit
+    # die IP der Netzwerkkarte gelesen werden kann
+    build:
+      context: {{ stack_dir }}/caddy
+    image: {{ _stack_caddy_image }}
+    container_name: dyndns
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      - caddy
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    env_file:
+      - {{ stack_dir }}/caddy/caddy.env
+    volumes:
+      - {{ stack_dir }}/caddy/Caddyfile.ddns:/etc/caddy/Caddyfile:ro
+      - {{ stack_dir }}/caddy/ddns:/data
 
 {% endif %}
 {% if domain_mode and stack_enable_immich | bool %}

@@ -198,3 +198,15 @@ stack_company_name: ""
 #     tile: true                         # Kachel in Heimdall und Eintrag auf der Hilfeseite
 #     description: Dateiablage           # Kurzbeschreibung für Kachel/Hilfeseite
 stack_extra_services: []
+
+# --- DNS-Eintrag automatisch aktuell halten (DynDNS für die interne IP) ------------
+# Nur mit Domain und DNS-Anbieter mit API (nicht "internal"). Ein kleiner Dienst
+# prüft alle 5 Minuten die IP des Servers im Netz und setzt *.<domain> beim
+# DNS-Anbieter automatisch darauf – mit demselben API-Token wie für das Zertifikat.
+# Damit braucht der Server keine feste interne IP (Ausnahme: AdGuard Home).
+stack_dns_auto_update: false
+# DNS-Zone beim Anbieter (leer = die letzten zwei Teile der Domain, z.B. firma.de).
+# Bei Domains wie firma.co.uk hier "firma.co.uk" eintragen.
+stack_dns_zone: ""
+# Netzwerkkarte, deren IP verwendet wird (leer = die mit der Standardroute)
+stack_dns_interface: ""

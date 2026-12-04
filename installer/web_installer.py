@@ -82,7 +82,7 @@ DISK_GB = {"immich": 15, "paperless": 4, "caddy-build": 2}
 # Schlüssel in local.yml, die der Installer verwaltet (alles andere bleibt erhalten)
 MANAGED_KEYS = {
     "stack_host_ip", "stack_domain", "stack_dns_provider", "stack_dns_credentials",
-    "stack_acme_email", "stack_backup_enabled", "stack_backup_repository",
+    "stack_acme_email", "stack_dns_auto_update", "stack_backup_enabled", "stack_backup_repository",
     "stack_backup_password", "stack_backup_healthcheck_url", "stack_vpn_host",
     "stack_smtp_host", "stack_smtp_port", "stack_smtp_security", "stack_smtp_username",
     "stack_smtp_password", "stack_smtp_from", "stack_notify_email",
@@ -233,6 +233,7 @@ def current_settings():
         "dns_provider": hv.get("stack_dns_provider", "cloudflare") if hv.get("stack_domain") else "cloudflare",
         "dns_credentials_saved": sorted(k for k, v in creds.items() if v),
         "acme_email": hv.get("stack_acme_email", ""),
+        "dns_auto_update": bool(hv.get("stack_dns_auto_update", False)),
         "backup_enabled": bool(hv.get("stack_backup_enabled", True)),
         "backup_repository": hv.get("stack_backup_repository", "") or "/var/backups/restic",
         "backup_password_saved": bool(hv.get("stack_backup_password")),
@@ -317,6 +318,7 @@ def validate(data):
         if email and not RE_EMAIL.match(email):
             errors["acme_email"] = "Ungültige E-Mail-Adresse."
         s["acme_email"] = email
+        s["dns_auto_update"] = bool(data.get("dns_auto_update")) and data.get("dns_provider") != "internal"
 
     # Zentrales Login
     if s["services"].get("sso"):
@@ -447,6 +449,8 @@ def save_inventory(s):
             hv["stack_dns_credentials"] = s["dns_credentials"]
         if s.get("acme_email"):
             hv["stack_acme_email"] = s["acme_email"]
+        if s.get("dns_auto_update"):
+            hv["stack_dns_auto_update"] = True
     hv["stack_backup_enabled"] = s["backup_enabled"]
     if s["backup_enabled"]:
         hv["stack_backup_repository"] = s["backup_repository"]
@@ -548,7 +552,10 @@ def result_info():
                           "value": sec.get("IMMICH_ADMIN_PASSWORD", "")})
     hints = []
     if s.get("domain") and s.get("dns_provider") != "internal":
-        hints.append(f"DNS-Eintrag nötig: *.{s['domain']} → {s['host_ip']}")
+        if s.get("dns_auto_update"):
+            hints.append(f"DNS: *.{s['domain']} wird automatisch auf die aktuelle Server-IP gesetzt.")
+        else:
+            hints.append(f"DNS-Eintrag nötig: *.{s['domain']} → {s['host_ip']}")
     if s.get("domain") and s.get("dns_provider") == "internal" or (not s.get("domain") and s.get("services", {}).get("vaultwarden")):
         hints.append("Eigene Zertifizierungsstelle: Root-Zertifikat auf den Geräten installieren: "
                      f"{STACK_DIR}/caddy/data/caddy/pki/authorities/local/root.crt")

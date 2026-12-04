@@ -1,0 +1,18 @@
+# {{ ansible_managed }}
+# Hält den DNS-Eintrag {{ _stack_ddns_record }}.{{ _stack_dns_zone }} automatisch auf der
+# aktuellen IP dieses Servers im Firmennetz (Netzwerkkarte {{ _stack_ddns_interface }}).
+{
+	admin off
+	dynamic_dns {
+		provider {{ _stack_dns_providers[stack_dns_provider].config | replace('\n', '\n\t\t') }}
+		domains {
+			{{ _stack_dns_zone }} {{ _stack_ddns_record }}
+		}
+		ip_source interface {{ _stack_ddns_interface }}
+		# private Adressen ausdrücklich erlauben (Standard wären nur öffentliche)
+		include 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+		versions ipv4
+		check_interval 5m
+		ttl 5m
+	}
+}

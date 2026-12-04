@@ -24,6 +24,20 @@ _stack_vpn_dns: >-
 
 _stack_smtp_enabled: "{{ stack_smtp_host | length > 0 }}"
 
+# DynDNS für die interne IP (Plugin caddy-dynamicdns, fester Commit)
+_stack_ddns: "{{ (stack_dns_auto_update | bool) and (_stack_acme | bool) }}"
+_stack_ddns_module: github.com/mholt/caddy-dynamicdns@67d107a42c0279f6e6d58a6afe646745c8b44f78
+_stack_dns_zone: >-
+  {{ stack_dns_zone if stack_dns_zone | length > 0
+     else (stack_domain.split('.')[-2:] | join('.')) }}
+_stack_ddns_record: >-
+  {{ '*' if stack_domain == _stack_dns_zone
+     else '*.' ~ stack_domain[:-(_stack_dns_zone | length + 1)] }}
+_stack_ddns_interface: >-
+  {{ stack_dns_interface if stack_dns_interface | length > 0 else ansible_default_ipv4.interface }}
+_stack_caddy_image: >-
+  docker-stack-caddy:{{ stack_version_caddy }}-{{ stack_dns_provider }}{{ '-ddns' if _stack_ddns | bool else '' }}
+
 # Caddy-DNS-Plugins (feste Versionen) und ihre Caddyfile-Konfiguration
 _stack_dns_providers:
   cloudflare:
@@ -232,7 +246,7 @@ _stack_disk_requirements:
     gb: 4
   - name: caddy-build
     enabled: "{{ _stack_acme }}"
-    image: docker-stack-caddy:{{ stack_version_caddy }}-{{ stack_dns_provider }}
+    image: "{{ _stack_caddy_image }}"
     gb: 2
 
 # OIDC-Clients im Login (Werte laut Authelia-Integrationsdoku bzw. Doku der Dienste)

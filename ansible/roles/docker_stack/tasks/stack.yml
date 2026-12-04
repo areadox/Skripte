@@ -21,6 +21,7 @@
     - { path: caddy, when: "{{ _stack_caddy_enabled }}" }
     - { path: caddy/data, when: "{{ _stack_caddy_enabled }}" }
     - { path: caddy/config, when: "{{ _stack_caddy_enabled }}" }
+    - { path: caddy/ddns, when: "{{ _stack_ddns }}" }
     - { path: uptime-kuma, when: "{{ stack_enable_uptime_kuma }}" }
     - { path: diun, when: "{{ stack_enable_diun }}" }
     - { path: wg-easy, mode: "0700", when: "{{ stack_enable_wg_easy }}" }
@@ -62,6 +63,14 @@
         mode: "0600"
       no_log: true
 
+    - name: Konfiguration für das automatische DNS-Update schreiben
+      ansible.builtin.template:
+        src: Caddyfile.ddns.j2
+        dest: "{{ stack_dir }}/caddy/Caddyfile.ddns"
+        mode: "0644"
+      when: _stack_ddns | bool
+      register: _stack_ddns_conf
+
     - name: Dockerfile für Caddy mit DNS-Plugin schreiben
       ansible.builtin.template:
         src: caddy.Dockerfile.j2
@@ -85,6 +94,14 @@
     remove_orphans: true
     wait: true
     wait_timeout: 600
+
+- name: DNS-Update neu starten (Konfiguration geändert)
+  ansible.builtin.command:
+    cmd: docker restart dyndns
+  when:
+    - _stack_ddns | bool
+    - _stack_ddns_conf is changed
+  changed_when: true
 
 - name: Caddy-Konfiguration neu laden
   ansible.builtin.command:

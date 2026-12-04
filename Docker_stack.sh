@@ -125,7 +125,7 @@ run_setup() {
     fi
 
     # --- Domain / HTTPS ---
-    local domain="" provider="internal" email="" cred_lines="" key value
+    local domain="" provider="internal" email="" cred_lines="" key value ddns=false
     echo
     echo "Interne Domain für HTTPS, z.B. intern.firma.de (Dienste dann unter"
     echo "https://vault.intern.firma.de usw.). Leer lassen = Zugriff über IP und Ports."
@@ -155,9 +155,17 @@ run_setup() {
                 cred_lines+="            $key: $(yq "$value")"$'\n'
             done
             ask email "E-Mail für Let's Encrypt (optional)" ""
+            echo
+            if ask_yn "DNS-Eintrag *.$domain automatisch anlegen und bei IP-Wechsel anpassen (gleiches API-Token)?" j; then
+                ddns=true
+            fi
         fi
         echo
-        log_warning "Denk an den DNS-Eintrag:  *.$domain  ->  $host_ip"
+        if [[ "$ddns" == true ]]; then
+            log_info "Der DNS-Eintrag *.$domain wird automatisch auf die aktuelle Server-IP gesetzt."
+        else
+            log_warning "Denk an den DNS-Eintrag:  *.$domain  ->  $host_ip"
+        fi
     fi
 
     # --- Zentrales Login ---
@@ -262,6 +270,7 @@ run_setup() {
             echo "          stack_dns_provider: $provider"
             printf '%s' "$cred_lines"
             [[ -n "$email" ]] && echo "          stack_acme_email: $(yq "$email")"
+            [[ "$ddns" == true ]] && echo "          stack_dns_auto_update: true"
         fi
         echo "          stack_backup_enabled: $backup"
         if [[ "$backup" == true ]]; then

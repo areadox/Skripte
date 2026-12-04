@@ -30,6 +30,8 @@
       {%- if _stack_domain_mode | bool and not (_stack_acme | bool) -%}
       {{ ['', 'HTTPS mit eigener CA: Root-Zertifikat auf allen Geräten installieren:',
           '  ' ~ stack_dir ~ '/caddy/data/caddy/pki/authorities/local/root.crt'] }}
+      {%- elif _stack_ddns | bool -%}
+      {{ ['', 'DNS: *.' ~ stack_domain ~ ' wird automatisch auf die aktuelle Server-IP gesetzt (Dienst "dyndns", Log: docker logs dyndns).'] }}
       {%- elif _stack_domain_mode | bool -%}
       {{ ['', 'DNS: *.' ~ stack_domain ~ ' muss auf ' ~ stack_host_ip ~ ' zeigen.'] }}
       {%- elif stack_enable_vaultwarden | bool -%}
@@ -40,7 +42,7 @@
       {%- endif -%}
     _stack_extra_hints: >-
       {%- set out = [] -%}
-      {%- if (_stack_ip_dhcp.stdout | default('0') | int) > 0 -%}
+      {%- if (_stack_ip_dhcp.stdout | default('0') | int) > 0 and (not (_stack_ddns | bool) or stack_enable_adguard | bool) -%}
         {%- set _ = out.extend(['', 'ACHTUNG: Die Server-IP ' ~ stack_host_ip ~ ' kommt per DHCP vom Router. Bitte dort fest'
             ~ ' reservieren ("DHCP-Reservierung"), sonst ist nach einer IP-Änderung nichts mehr erreichbar.']) -%}
       {%- endif -%}

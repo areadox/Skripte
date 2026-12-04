@@ -96,6 +96,19 @@
           bzw. kollidiert mit einem eingebauten Dienst.
         quiet: true
 
+- name: Automatisches DNS-Update prüfen
+  when: stack_dns_auto_update | bool
+  ansible.builtin.assert:
+    that:
+      - _stack_acme | bool
+      - stack_domain.endswith(_stack_dns_zone)
+      - _stack_ddns_interface | length > 0
+    fail_msg: >-
+      Das automatische DNS-Update braucht eine Domain mit DNS-Anbieter mit API
+      (stack_dns_provider nicht "internal"), und stack_domain muss in der Zone
+      "{{ _stack_dns_zone }}" liegen (sonst stack_dns_zone setzen).
+    quiet: true
+
 - name: VPN-Einstellungen prüfen
   when: stack_enable_wg_easy | bool
   ansible.builtin.assert:

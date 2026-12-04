@@ -189,7 +189,7 @@ Alle Einstellungen mit Erklärung findest du in [`ansible/roles/docker_stack/def
 
 | | Muss fest sein? |
 |---|---|
-| **Interne IP des Servers** (z. B. `192.168.1.10`) | **ja**, per Reservierung im Router |
+| **Interne IP des Servers** (z. B. `192.168.1.10`) | **ja**, per Reservierung im Router. Mit Domain und automatischem DNS-Update nicht nötig, außer für AdGuard. |
 | Öffentliche IP des Anschlusses, für das interne HTTPS | nein |
 | Öffentliche IP des Anschlusses, für das VPN | nein, aber dann ein DynDNS-Name |
 
@@ -198,6 +198,21 @@ Alle Einstellungen mit Erklärung findest du in [`ansible/roles/docker_stack/def
 - **Andere Router:** „DHCP-Reservierung“ oder „statische Zuordnung“
 
 Alternativ stellst du die IP direkt im Server fest ein, unter Ubuntu mit netplan. Bezieht der Server seine IP per DHCP, warnen Installer und Playbook. Hat sich die IP doch einmal geändert: Installer erneut ausführen, neue IP eintragen und den DNS-Eintrag anpassen.
+
+**Ohne feste interne IP, mit Domain und DNS-API:** Schalte das **automatische DNS-Update** ein (`stack_dns_auto_update: true` bzw. im Web-Installer unter *Internes HTTPS*). Dann gilt:
+- Ein kleiner Dienst (`dyndns`) prüft alle 5 Minuten die IP des Servers im Netz.
+- Er setzt `*.<domain>` beim DNS-Anbieter automatisch darauf, mit demselben API-Token wie für das Zertifikat.
+- Beim ersten Start legt er den Eintrag selbst an, du musst also keinen DNS-Eintrag von Hand anlegen.
+- Die Dienste erreichen das zentrale Login intern über einen Docker-Namen statt über die IP.
+
+Damit funktionieren alle Adressen `https://…<domain>` auch nach einem IP-Wechsel weiter. Nach einem Wechsel kann es bis zu 10 Minuten dauern, bis die Geräte die neue IP verwenden (Prüfintervall plus DNS-Cache).
+
+*Einschränkungen:*
+- **AdGuard Home** braucht weiterhin eine feste IP, weil die Geräte es als DNS-Server per IP ansprechen.
+- **Ohne Domain** (Zugriff über `https://<IP>:<Port>`) ist eine feste IP weiterhin nötig.
+- Die Zone beim DNS-Anbieter wird aus der Domain abgeleitet: Bei `intern.firma.de` ist das `firma.de`. Bei Domains wie `firma.co.uk` setzt du `stack_dns_zone: firma.co.uk`.
+- Das API-Token braucht das Recht, DNS-Einträge der Zone zu **bearbeiten**. Das braucht es für das Zertifikat sowieso.
+- Zur Kontrolle: `sudo docker logs dyndns`
 
 **Öffentliche IP, internes HTTPS:** Das Zertifikat kommt über die **DNS-Challenge**. Let's Encrypt kontaktiert den Server dabei nicht, es braucht weder Portfreigabe noch feste öffentliche IP. Das funktioniert auch an DSL- oder Kabelanschlüssen mit wechselnder IP und hinter DS-Lite oder CGNAT.
 
@@ -225,11 +240,13 @@ Caddy holt dann ein **Wildcard-Zertifikat** von Let's Encrypt und verlängert es
 | `stack_dns_provider` | Benötigte Zugangsdaten (`stack_dns_credentials`) |
 |---|---|
 | `cloudflare` | `CF_API_TOKEN` |
-| `hetzner` | `HETZNER_API_TOKEN` |
+| `hetzner` | `HETZNER_API_TOKEN` (API-Token eines Projekts in der **Hetzner Console**, Lesen & Schreiben; DNS-Zone dort angelegt) |
 | `ionos` | `IONOS_API_TOKEN` (Format `präfix.geheimnis`) |
 | `netcup` | `NETCUP_CUSTOMER_NUMBER`, `NETCUP_API_KEY`, `NETCUP_API_PASSWORD` |
 | `desec` | `DESEC_TOKEN` |
 | `internal` | keine. Caddy nutzt eine eigene CA, deren Root-Zertifikat auf alle Geräte muss. |
+
+**Router mit DNS-Rebind-Schutz (z. B. Fritzbox):** Viele Router blockieren DNS-Antworten, die auf private IPs wie `192.168.x.x` zeigen. Dann lösen die Adressen im Netz nicht auf, obwohl der DNS-Eintrag stimmt. Trag deshalb die Domain als Ausnahme ein. Fritzbox: *Heimnetz → Netzwerk → Netzwerkeinstellungen → DNS-Rebind-Schutz → Hostnamen-Ausnahmen*, dort z. B. `intern.firma.de` eintragen.
 
 **Anbieter ohne DNS-API** (z. B. Strato): Nimm `internal`. Alternativ kannst du die Domain zu einem unterstützten DNS-Anbieter umziehen (Cloudflare ist kostenlos).
 
@@ -259,6 +276,12 @@ Dazu kommen auf Wunsch eine **Kachel in Heimdall**, ein **Eintrag auf der Hilfes
               url: http://192.168.1.30
               port: 9002
               rewrite_host: true               # falls die Seite sonst nicht lädt
+            - title: Proxmox
+              url: https://192.168.1.5:8006    # Proxmox-Host
+              subdomain: proxmox
+              port: 9003
+              insecure: true                   # Proxmox hat ein selbstsigniertes Zertifikat
+              login: admins                    # optional: zusätzlich Firmenkonto davor
 ```
 
 Danach `sudo ./Docker_stack.sh` ausführen. Schneller geht es, wenn nur Proxy, Login, Hilfeseite und Kacheln aktualisiert werden sollen:

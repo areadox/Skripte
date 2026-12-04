@@ -16,10 +16,6 @@ services:
     # Port nur lokal für die Einrichtung durch Ansible
     ports: !override
       - "127.0.0.1:2283:2283"
-{% if _stack_sso | bool %}
-    extra_hosts:
-      - "{{ stack_subdomain_authelia }}.{{ stack_domain }}:{{ stack_host_ip }}"
-{% endif %}
     networks:
       - default
       - proxy

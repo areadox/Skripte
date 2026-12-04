@@ -179,6 +179,13 @@
           <input type="email" id="acme_email">
           <div class="error" data-err="acme_email"></div>
         </div>
+        <div id="ddns_wrap">
+          <label class="check"><input type="checkbox" id="dns_auto_update">
+            <span>DNS-Eintrag automatisch auf die aktuelle Server-IP setzen
+              <small>Legt <code>*.&lt;Domain&gt;</code> beim DNS-Anbieter selbst an und passt ihn an, wenn sich die IP
+              des Servers ändert (Prüfung alle 5 Minuten, gleiches API-Token). Dann ist keine feste IP im Netz
+              nötig – außer für AdGuard Home.</small></span></label>
+        </div>
         <div class="banner" id="dns_banner"></div>
       </div>
     </section>
@@ -405,6 +412,8 @@ function buildForm() {
   $("domain").value = s.domain || "";
   $("domain").addEventListener("input", () => { updateDomain(); updateDisk(); updateExtras(); });
   $("acme_email").value = s.acme_email || "";
+  $("dns_auto_update").checked = !!s.dns_auto_update;
+  $("dns_auto_update").addEventListener("change", updateDomain);
 
   $("backup_enabled").checked = s.backup_enabled;
   $("backup_enabled").addEventListener("change", updateBackup);
@@ -432,6 +441,7 @@ function buildCreds() {
   }
   const internal = p.id === "internal";
   show("email_wrap", !internal);
+  show("ddns_wrap", !internal);
   $("provider_hint").textContent = internal
     ? "Caddy erstellt eine eigene Zertifizierungsstelle. Deren Root-Zertifikat muss auf allen Geräten installiert werden, sonst warnt der Browser."
     : "Echtes Let's-Encrypt-Wildcard-Zertifikat per DNS-Challenge – es muss kein Port aus dem Internet erreichbar sein. Benötigt einen API-Token des DNS-Anbieters (nur Recht zum Bearbeiten von DNS-Einträgen).";
@@ -442,7 +452,12 @@ function updateDomain() {
   const d = $("domain").value.trim();
   show("domain_options", d.length > 0);
   show("domain_hint", d.length === 0);
-  $("dns_banner").textContent = "DNS-Eintrag nicht vergessen:  *." + (d || "…") + "  →  " + ($("host_ip").value || "IP");
+  const auto = $("dns_auto_update").checked && $("dns_provider").value !== "internal";
+  $("dns_banner").textContent = auto
+    ? "Der DNS-Eintrag *." + (d || "…") + " wird automatisch angelegt und aktuell gehalten."
+    : "DNS-Eintrag nicht vergessen:  *." + (d || "…") + "  →  " + ($("host_ip").value || "IP");
+  $("dns_banner").classList.toggle("ok", auto);
+  if ($("ip_hint")) $("ip_hint").classList.toggle("hidden", auto && !$("svc_adguard").checked);
 }
 
 /* ---------- Weitere Dienste ---------- */
@@ -525,6 +540,7 @@ function updateOps() {
   show("sso_options", $("svc_sso").checked);
   show("help_options", $("svc_help").checked);
   updateExtras();
+  updateDomain();
 }
 
 function updateSmtp() {
@@ -568,6 +584,7 @@ function collect() {
     dns_provider: p.id,
     dns_credentials: creds,
     acme_email: $("acme_email").value,
+    dns_auto_update: $("dns_auto_update").checked,
     backup_enabled: $("backup_enabled").checked,
     backup_repository: $("backup_repository").value,
     backup_password_auto: $("backup_password_auto").checked,
