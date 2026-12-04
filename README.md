@@ -1,5 +1,7 @@
 # Docker-Stack für kleine Firmen
 
+> **Nur internes HTTPS gebraucht?** Das eigenständige Werkzeug [`interne-https/`](interne-https/README.md) macht Geräte wie NAS, Drucker oder Proxmox unter `https://name.intern.firma.de` erreichbar, ohne den restlichen Stack.
+
 Richtet auf einem Debian- oder Ubuntu-Server per Ansible diese Dienste ein:
 
 | Dienst | Zweck | ohne Domain | mit Domain |

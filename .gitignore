@@ -1,3 +1,5 @@
 # Echte Inventories enthalten Zugangsdaten – nie committen
 ansible/inventory/
 *.retry
+__pycache__/
+*.pyc
