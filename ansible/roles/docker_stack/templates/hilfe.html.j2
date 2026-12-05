@@ -4,7 +4,7 @@
 {% set sso = _stack_sso | bool %}
 {% macro url(name) -%}
 {%- set s = _stack_services_all | selectattr('name', 'equalto', name) | first -%}
-{%- if _stack_public_domain | length > 0 -%}https://{{ s.subdomain }}.{{ _stack_public_domain }}{%- else -%}{{ s.scheme }}://{{ stack_host_ip }}:{{ s.port }}{%- endif -%}
+{%- if _stack_public_domain | length > 0 -%}https://{{ s.subdomain }}.{{ _stack_public_domain }}{%- else -%}{{ s.scheme }}://{{ stack_host_ip }}:{{ s.port }}{{ s.path | default('') }}{%- endif -%}
 {%- endmacro %}
 {% set company = stack_company_name if stack_company_name | length > 0 else 'unsere Firma' %}
 {% set selfsigned = ((not domain_mode) and not (_stack_proxy_mode | bool)) or (domain_mode and stack_dns_provider == 'internal') %}

@@ -9,7 +9,12 @@ BEGIN;
 {% for name in ['help', 'authelia', 'paperless', 'vaultwarden', 'immich', 'portainer', 'uptime_kuma', 'wg_easy', 'adguard', 'pihole', 'lldap'] %}
 {% set s = _stack_services | selectattr('name', 'equalto', name) | first %}
 {% if s.enabled | bool %}
-{% set url = ('https://' ~ s.subdomain ~ '.' ~ _stack_public_domain) if _stack_public_domain | length > 0 else (s.scheme ~ '://' ~ stack_host_ip ~ ':' ~ s.port) %}
+{% set url = ('https://' ~ s.subdomain ~ '.' ~ _stack_public_domain) if _stack_public_domain | length > 0 else (s.scheme ~ '://' ~ stack_host_ip ~ ':' ~ s.port ~ (s.path | default(''))) %}
+{% if s.path | default('') | length > 0 and _stack_public_domain | length == 0 %}
+-- frühere Adresse ohne Startpfad übernehmen (keine doppelte Kachel)
+UPDATE items SET url = '{{ url }}' WHERE url = '{{ s.scheme ~ '://' ~ stack_host_ip ~ ':' ~ s.port }}'
+  AND NOT EXISTS (SELECT 1 FROM items WHERE url = '{{ url }}');
+{% endif %}
 INSERT INTO items (title, colour, url, description, pinned, "order", type, user_id, created_at, updated_at)
   SELECT '{{ s.title | replace("'", "''") }}', '{{ colours[name] }}', '{{ url }}', NULL, 1, {{ loop.index }}, 0, 0, datetime('now'), datetime('now')
   WHERE NOT EXISTS (SELECT 1 FROM items WHERE url = '{{ url }}');

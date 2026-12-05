@@ -3,6 +3,9 @@
 {% if _stack_sso | bool and s.sso == 'forward' %}
 import login
 	{% endif %}
+{% if s.path | default('') | length > 0 %}
+redir / {{ s.path }}
+	{% endif %}
 {% if s.name == 'help' %}
 root * /srv/hilfe
 	file_server

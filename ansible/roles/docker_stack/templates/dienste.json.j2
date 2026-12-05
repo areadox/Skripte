@@ -1,9 +1,10 @@
-{# Liste der Dienste für interne-https ("Dienste aus Docker-Stack übernehmen").
-   Enthält nur Adressen, keine Passwörter. Direkte Adressen über IP und Port. #}
+{# Liste der Dienste für Interne HTTPS (github.com/areadox/intra_https, „Aus Docker-Stack übernehmen“).
+   Schnittstelle, Format 1 – beschrieben in intra_https/STACK-SCHNITTSTELLE.md. Nur neue Felder
+   ergänzen, vorhandene nicht umbenennen. Enthält nur Adressen, keine Passwörter. #}
 {%- set out = [] -%}
 {%- for s in _stack_services_all if s.enabled | bool and s.name not in ['authelia', 'lldap'] -%}
 {%- set extra = s.extra | default(false) -%}
-{%- set url = ('https://' if extra else s.scheme ~ '://') ~ stack_host_ip ~ ':' ~ s.port -%}
+{%- set url = ('https://' if extra else s.scheme ~ '://') ~ stack_host_ip ~ ':' ~ s.port ~ (s.path | default('')) -%}
 {#- Caddy-Seiten ohne Domain (Vaultwarden, VPN, Hilfe, weitere Dienste) hören nur auf die IP als Host-Namen -#}
 {%- set via_caddy = extra or s.name in ['vaultwarden', 'wg_easy', 'help'] -%}
 {%- set _ = out.append({
@@ -15,4 +16,4 @@
       'description': (s.description | default('')) if extra else '',
     }) -%}
 {%- endfor -%}
-{{ {'source': 'docker-stack', 'host': stack_host_ip, 'proxy_domain': stack_proxy_domain, 'services': out} | to_nice_json }}
+{{ {'source': 'docker-stack', 'format': 1, 'host': stack_host_ip, 'proxy_domain': stack_proxy_domain, 'services': out} | to_nice_json }}

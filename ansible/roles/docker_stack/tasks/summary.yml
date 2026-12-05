@@ -21,7 +21,7 @@
         {%- if _stack_public_domain | length > 0 -%}
           {%- set url = 'https://' ~ s.subdomain ~ '.' ~ _stack_public_domain -%}
         {%- else -%}
-          {%- set url = s.scheme ~ '://' ~ stack_host_ip ~ ':' ~ s.port -%}
+          {%- set url = s.scheme ~ '://' ~ stack_host_ip ~ ':' ~ s.port ~ (s.path | default('')) -%}
         {%- endif -%}
         {%- set _ = out.append('  ' ~ (s.title ~ ':').ljust(21) ~ url ~ ((s.hint | length > 0) | ternary('   (' ~ s.hint ~ ')', ''))) -%}
       {%- endfor -%}

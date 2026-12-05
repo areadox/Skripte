@@ -184,6 +184,8 @@ _stack_services:
     upstream_insecure: false
     port: "{{ stack_port_pihole }}"
     scheme: http
+    # Pi-hole leitet "/" nur bei Aufruf über pi.hole auf /admin/ weiter -> Startpfad selbst setzen
+    path: /admin/
     hint: "Passwort: PIHOLE_PASSWORD in .secrets"
   - name: authelia
     sso: none
