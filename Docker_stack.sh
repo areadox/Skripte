@@ -178,7 +178,7 @@ run_setup() {
             ask proxy_ip "  IP des anderen Servers (optional, für AdGuard/Pi-hole)" ""
             proxy_lines="          stack_proxy_domain: $(yq "$proxy_domain")"$'\n'
             [[ -n "$proxy_ip" ]] && proxy_lines+="          stack_proxy_ip: $(yq "$proxy_ip")"$'\n'
-            log_info "Danach in interne-https den Knopf 'Dienste aus Docker-Stack übernehmen' mit $host_ip:8082 nutzen."
+            log_info "Danach in Interne HTTPS (github.com/areadox/intra_https) unter Dienste '+ Hinzufügen -> Aus Docker-Stack übernehmen' mit $host_ip:8082 nutzen."
         fi
     fi
 

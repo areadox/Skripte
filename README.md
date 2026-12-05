@@ -1,6 +1,6 @@
 # Docker-Stack für kleine Firmen
 
-> **Nur internes HTTPS gebraucht?** Das eigenständige Werkzeug [`interne-https/`](interne-https/README.md) macht Geräte wie NAS, Drucker oder Proxmox unter `https://name.intern.firma.de` erreichbar, ohne den restlichen Stack.
+> **Nur internes HTTPS gebraucht?** Das eigenständige Werkzeug [Interne HTTPS](https://github.com/areadox/intra_https) (eigenes Repository) macht Geräte wie NAS, Drucker oder Proxmox unter `https://name.intern.firma.de` erreichbar, ohne den restlichen Stack.
 
 Richtet auf einem Debian- oder Ubuntu-Server per Ansible diese Dienste ein:
 
@@ -391,17 +391,24 @@ AdGuard Home wird automatisch eingerichtet, mit dem Admin-Konto aus `.secrets`. 
 
 ### Pi-hole (Alternative zu AdGuard Home)
 
-Wahlweise statt AdGuard Home (`stack_enable_pihole: true`, nicht beide zugleich). Das Passwort für die Weboberfläche steht als `PIHOLE_PASSWORD` in `.secrets` und auf dem Zugangsdatenblatt. Ist eine Domain gesetzt oder „HTTPS über externen Proxy“ aktiv, zeigt `*.<domain>` im Pi-hole automatisch auf den richtigen Server. Damit alle Geräte Pi-hole nutzen, trägst du im **Router die IP des Servers als DNS-Server** ein. Die Upstream-Server stellst du über `stack_pihole_upstreams` ein, Standard ist Quad9.
+Wahlweise statt AdGuard Home (`stack_enable_pihole: true`, nicht beide zugleich). Das Passwort für die Weboberfläche steht als `PIHOLE_PASSWORD` in `.secrets` und auf dem Zugangsdatenblatt. Ist eine Domain gesetzt oder „HTTPS über externen Proxy“ aktiv, zeigt `*.<domain>` im Pi-hole automatisch auf den richtigen Server. Damit alle Geräte Pi-hole nutzen, trägst du im **Router die IP des Servers als DNS-Server** ein. Die Upstream-Server stellst du über `stack_pihole_upstreams` ein, Standard ist Quad9. Die Oberfläche liegt unter `/admin/`, alle Links des Stacks führen direkt dorthin. Pi-hole selbst leitet `/` nur beim Namen `pi.hole` weiter.
 
 ### HTTPS über das Werkzeug „interne-https“
 
-Statt einer eigenen Domain im Stack kann auch das eigenständige Werkzeug [`interne-https`](interne-https/README.md) auf einem anderen Server das HTTPS übernehmen:
+Statt einer eigenen Domain im Stack kann auch das eigenständige Werkzeug [Interne HTTPS](https://github.com/areadox/intra_https) auf einem anderen Server das HTTPS übernehmen. Installation dort:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/areadox/intra_https/main/install.sh | sudo bash
+```
+
+Dann:
 
 - Im Web-Installer bei der Domain nichts eintragen und **„HTTPS stellt ein anderer Server bereit“** ankreuzen, dazu dessen Domain angeben. Im Inventory heißt das `stack_proxy_domain` (optional `stack_proxy_ip`).
 - Der Stack veröffentlicht dann unter `http://<IP>:8082/dienste.json` eine Liste seiner Dienste. Sie enthält keine Passwörter.
-- In interne-https mit **„Dienste aus Docker-Stack übernehmen“** einlesen.
+- In Interne HTTPS unter *Dienste* mit **„+ Hinzufügen → Aus Docker-Stack übernehmen“** einlesen. Kommen im Stack Dienste dazu, einfach erneut übernehmen.
+- Beide Projekte werden **unabhängig aktualisiert** (`sudo interne-https update` bzw. `git pull` hier). Sie hängen nur über `dienste.json` zusammen, deren Format in [STACK-SCHNITTSTELLE.md](https://github.com/areadox/intra_https/blob/main/STACK-SCHNITTSTELLE.md) festgelegt ist und nur erweitert wird.
 
-Details: [interne-https/README.md](interne-https/README.md#mit-dem-docker-stack-aus-diesem-repository-verbinden). Das zentrale Login braucht weiterhin eine eigene Domain im Stack.
+Details: [README von Interne HTTPS](https://github.com/areadox/intra_https#mit-dem-docker-stack-verbinden). Das zentrale Login braucht weiterhin eine eigene Domain im Stack.
 
 ### Zentrales Login (Authelia + LLDAP)
 

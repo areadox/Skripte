@@ -219,12 +219,12 @@ stack_dns_interface: ""
 # Upstream-DNS-Server (mit ; getrennt)
 stack_pihole_upstreams: "9.9.9.9;149.112.112.112"
 
-# --- HTTPS über einen externen Proxy (z.B. das Werkzeug "interne-https") ------------
+# --- HTTPS über einen externen Proxy (z.B. Interne HTTPS, github.com/areadox/intra_https)
 # Läuft der Stack ohne eigene Domain und ein anderer Server stellt die Dienste per
 # HTTPS bereit, hier dessen Domain eintragen (z.B. intranet.firma.de). Dann stimmen
 # die Adressen in Paperless, Vaultwarden, Hilfeseite, Kacheln und Zugangsdaten, und
 # unter http://<IP>:<Hilfe-Port>/dienste.json steht eine Liste der Dienste, die
-# interne-https mit einem Klick übernimmt.
+# Interne HTTPS mit einem Klick übernimmt (Format: intra_https/STACK-SCHNITTSTELLE.md).
 stack_proxy_domain: ""
 # IP des Proxy-Servers – damit AdGuard/Pi-hole im Stack *.<stack_proxy_domain> dorthin auflösen
 stack_proxy_ip: ""

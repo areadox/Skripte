@@ -51,8 +51,8 @@
             ~ ' weiterleiten. Geräte in der VPN-Oberfläche anlegen (QR-Code für die WireGuard-App).']) -%}
       {%- endif -%}
       {%- if _stack_proxy_mode | bool -%}
-        {%- set _ = out.extend(['', 'HTTPS über externen Proxy (' ~ stack_proxy_domain ~ '): Dienste dort übernehmen – in interne-https'
-            ~ ' „Dienste aus Docker-Stack übernehmen“ mit Adresse ' ~ stack_host_ip ~ ':' ~ stack_port_help
+        {%- set _ = out.extend(['', 'HTTPS über externen Proxy (' ~ stack_proxy_domain ~ '): Dienste dort übernehmen – in Interne HTTPS'
+            ~ ' (github.com/areadox/intra_https) „+ Hinzufügen → Aus Docker-Stack übernehmen“ mit Adresse ' ~ stack_host_ip ~ ':' ~ stack_port_help
             ~ ' (Liste: http://' ~ stack_host_ip ~ ':' ~ stack_port_help ~ '/dienste.json).']) -%}
       {%- endif -%}
       {%- if _stack_sso | bool -%}

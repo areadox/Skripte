@@ -598,7 +598,7 @@ def result_info():
     if s.get("services", {}).get("adguard") or s.get("services", {}).get("pihole"):
         hints.append(f"DNS: Im Router (DHCP-Einstellungen) {s.get('host_ip')} als DNS-Server eintragen.")
     if s.get("proxy_domain"):
-        hints.append(f"HTTPS über externen Proxy: In interne-https „Dienste aus Docker-Stack übernehmen“ mit der Adresse "
+        hints.append(f"HTTPS über externen Proxy: In Interne HTTPS (github.com/areadox/intra_https) unter Dienste „+ Hinzufügen → Aus Docker-Stack übernehmen“ mit der Adresse "
                      f"{s.get('host_ip')}:8082 klicken.")
     if s.get("services", {}).get("sso"):
         hints.append("Zentrales Login: Mit it-admin und dem Startpasswort anmelden, Zwei-Faktor einrichten und "
