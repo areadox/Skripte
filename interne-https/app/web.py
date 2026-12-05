@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 areadox
 """Interne HTTPS ist umgezogen nach https://github.com/areadox/intra_https.
 
 Diese Datei leitet nur noch weiter, damit ein bereits eingerichteter

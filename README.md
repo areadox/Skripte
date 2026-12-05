@@ -463,3 +463,13 @@ Optional. Wird genutzt für Update-Meldungen von Diun, Einladungen in Vaultwarde
 - Portainer hat über den Docker-Socket praktisch Root-Rechte auf dem Server. Gib den Zugang nur Admins.
 - In Vaultwarden ist die Registrierung abgeschaltet. Neue Nutzer lädst du über `/admin` ein. Für Einladungs-Mails braucht es SMTP-Einstellungen, ohne die können sich eingeladene Nutzer direkt mit ihrer Adresse registrieren.
 - Paperless allein reicht für eine GoBD-konforme Archivierung nicht aus. Dafür braucht es unter anderem eine Verfahrensdokumentation. Kläre das mit dem Steuerberater.
+
+## Lizenz
+
+Copyright (C) 2026 areadox
+
+Dieses Repository ist freie Software: Du darfst es unter den Bedingungen der **GNU General Public License Version 3** oder (nach deiner Wahl) jeder späteren Version weitergeben und verändern. Den vollständigen Text enthält die Datei [LICENSE](LICENSE). SPDX: `GPL-3.0-or-later`.
+
+Die Skripte werden ohne jede Gewährleistung bereitgestellt.
+
+Die eingerichteten Programme werden nicht mitgeliefert, sondern als Docker-Images bzw. Pakete geladen und behalten ihre eigenen Lizenzen. Das gilt z. B. für Portainer, Immich, Paperless-ngx, Vaultwarden, Heimdall, Authelia, LLDAP, Caddy, Pi-hole, AdGuard Home, Uptime Kuma, Diun, wg-easy, restic und Ansible.

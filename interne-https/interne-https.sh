@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 areadox
 # Interne HTTPS ist umgezogen nach https://github.com/areadox/intra_https (/opt/intra_https).
 # Dieser alte Aufruf installiert bei Bedarf die neue Version und leitet dorthin weiter.
 # Einstellungen in /opt/interne-https bleiben erhalten.
