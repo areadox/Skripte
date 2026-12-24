@@ -130,6 +130,8 @@
         msg: >-
           Portainer: Anmeldung mit dem Passwort aus .secrets nicht möglich (wurde es geändert?).
           Zentrales Login bitte in Portainer unter Settings → Authentication → OAuth selbst eintragen.
+          | Portainer: could not sign in with the password from .secrets (was it changed?).
+          Please set up the central login yourself in Portainer under Settings → Authentication → OAuth.
       when: _stack_portainer_login.status != 200
 
     - name: Aktuelle Portainer-Einstellungen lesen
@@ -214,6 +216,8 @@
           Immich: Das Admin-Konto wurde schon vorher von Hand angelegt. Zentrales Login bitte in Immich
           unter Verwaltung → Einstellungen → OAuth selbst eintragen: Issuer {{ _stack_sso_url }},
           Client-ID immich, Secret OIDC_SECRET_IMMICH aus .secrets.
+          | Immich: the admin account was already created by hand. Please set up the central login yourself in Immich
+          under Administration → Settings → OAuth (values as above).
       when: _stack_immich_login.status not in [200, 201]
 
     - name: Immich-Einstellungen lesen
@@ -232,7 +236,7 @@
           clientId: immich
           clientSecret: "{{ stack_secrets.OIDC_SECRET_IMMICH }}"
           scope: openid email profile
-          buttonText: Mit Firmenkonto anmelden
+          buttonText: "{{ 'Sign in with company account' if _stack_en else 'Mit Firmenkonto anmelden' }}"
           autoRegister: true
       ansible.builtin.uri:
         url: http://127.0.0.1:2283/api/system-config

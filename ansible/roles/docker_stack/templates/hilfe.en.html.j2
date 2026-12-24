@@ -1,0 +1,189 @@
+<!doctype html>
+{# {{ ansible_managed }} – help page for employees (English version of hilfe.html.j2, please keep both in step). Contains NO passwords. #}
+{% set domain_mode = _stack_domain_mode | bool %}
+{% set sso = _stack_sso | bool %}
+{% macro url(name) -%}
+{%- set s = _stack_services_all | selectattr('name', 'equalto', name) | first -%}
+{%- if _stack_public_domain | length > 0 -%}https://{{ s.subdomain }}.{{ _stack_public_domain }}{%- else -%}{{ s.scheme }}://{{ stack_host_ip }}:{{ s.port }}{{ s.path | default('') }}{%- endif -%}
+{%- endmacro %}
+{% set company = stack_company_name if stack_company_name | length > 0 else 'our company' %}
+{% set selfsigned = ((not domain_mode) and not (_stack_proxy_mode | bool)) or (domain_mode and stack_dns_provider == 'internal') %}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Help – IT services</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --text:#1d2330; --muted:#5d6677; --line:#dde1e8; --accent:#2f6fde; --code:#eef1f5; --warn:#b26a00; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171c; --card:#1d2128; --text:#e6e9ef; --muted:#9aa3b2; --line:#313743; --accent:#6a9af2; --code:#262b33; --warn:#e0a640; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:1.8rem; margin:8px 0 4px; }
+  h2 { font-size:1.25rem; margin:0 0 10px; }
+  h3 { font-size:1.05rem; margin:18px 0 6px; }
+  .lead { color:var(--muted); margin:0 0 20px; }
+  nav { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 20px; }
+  nav a { background:var(--card); border:1px solid var(--line); border-radius:999px; padding:4px 12px; text-decoration:none; color:var(--text); font-size:.9rem; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:20px; margin-bottom:16px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:12px; }
+  .tile { display:block; border:1px solid var(--line); border-radius:8px; padding:12px 14px; text-decoration:none; color:var(--text); }
+  .tile:hover { border-color:var(--accent); }
+  .tile b { display:block; color:var(--accent); }
+  .tile small { color:var(--muted); }
+  code { background:var(--code); padding:1px 6px; border-radius:4px; font-size:.92em; word-break:break-all; }
+  ol, ul { padding-left:22px; } li { margin:4px 0; }
+  .note { border-left:4px solid var(--warn); background:var(--code); padding:10px 14px; border-radius:6px; margin:12px 0; }
+  .contact { font-size:1.05rem; white-space:pre-line; }
+  a { color:var(--accent); }
+  footer { color:var(--muted); font-size:.85rem; text-align:center; margin-top:24px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Help with the IT services</h1>
+  <p class="lead">Everything important about the programs of {{ company }} – where to find them, how to sign in and what helps with problems.</p>
+
+  <nav>
+    <a href="#dienste">Services</a>
+    <a href="#anmelden">Signing in</a>
+{% if stack_enable_vaultwarden | bool %}    <a href="#passwoerter">Password manager</a>
+{% endif %}{% if stack_enable_paperless | bool %}    <a href="#dokumente">Documents</a>
+{% endif %}{% if stack_enable_immich | bool %}    <a href="#fotos">Photos</a>
+{% endif %}{% if stack_enable_wg_easy | bool %}    <a href="#vpn">On the go</a>
+{% endif %}    <a href="#probleme">Problems?</a>
+    <a href="#kontakt">Contact</a>
+  </nav>
+
+  <section id="dienste">
+    <h2>The services</h2>
+    <div class="grid">
+{% set descriptions = {
+  'authelia': 'Your account: change password, set up two-factor',
+  'immich': 'Back up and share photos and videos',
+  'paperless': 'File, search and find documents',
+  'vaultwarden': 'Store and share passwords securely',
+  'heimdall': 'Start page with all links',
+  'portainer': 'Management of the server programs (IT only)',
+  'uptime_kuma': 'Status of all services (IT only)',
+  'wg_easy': 'Manage VPN access (IT only)',
+  'adguard': 'Network filter (IT only)',
+  'pihole': 'Network filter (IT only)',
+  'lldap': 'Create and manage users (IT only)',
+} %}
+{% for name in ['authelia', 'heimdall', 'paperless', 'vaultwarden', 'immich', 'portainer', 'uptime_kuma', 'wg_easy', 'adguard', 'pihole', 'lldap'] %}
+{% set s = _stack_services | selectattr('name', 'equalto', name) | first %}
+{% if s.enabled | bool %}
+      <a class="tile" href="{{ url(name) }}"><b>{{ s.title }}</b><small>{{ descriptions[name] }}</small></a>
+{% endif %}
+{% endfor %}
+{% for s in _stack_extra_services if s.tile %}
+      <a class="tile" href="{{ url(s.name) }}"><b>{{ s.title | e }}</b><small>{{ (s.description if s.description | length > 0 else 'Another service in the company network') | e }}</small></a>
+{% endfor %}
+    </div>
+  </section>
+
+  <section id="anmelden">
+    <h2>Signing in</h2>
+{% if sso %}
+    <p>There is <b>one shared company account</b> for almost all services. You sign in once and can then use all programs you have been given access to. On the sign-in pages the button is called <b>“Sign in with company account”</b> or <b>“Company login”</b>.</p>
+    <h3>First sign-in</h3>
+    <ol>
+      <li>Open <a href="{{ url('authelia') }}">{{ url('authelia') }}</a> and sign in with the username and initial password you received from IT.</li>
+      <li>Set up <b>two-factor sign-in</b>: under <i>Settings → Two-Factor Authentication</i>, connect an authenticator app (e.g. Microsoft Authenticator, Google Authenticator or 2FAS) or add a passkey/security key.{% if stack_sso_two_factor | bool %} Signing in to the services is not possible without a second factor.{% endif %}</li>
+      <li>Change your initial password there to one of your own (at least 10 characters).</li>
+    </ol>
+    <h3>Forgot your password?</h3>
+    <p>Click <b>“Reset password?”</b> on the sign-in page. You will get an email with a link.
+{% if not (_stack_smtp_enabled | bool) %}      (Sending email is not set up here – please contact IT in that case.)
+{% endif %}    </p>
+    <p>Lost the phone with the authenticator app? Please tell IT immediately – they will reset the second factor.</p>
+{% else %}
+    <p>Each service has its own user account. You get your access data from IT. Please change the initial password in each program after signing in for the first time.</p>
+{% endif %}
+  </section>
+
+{% if stack_enable_vaultwarden | bool %}
+  <section id="passwoerter">
+    <h2>Password manager (Vaultwarden)</h2>
+    <p>Vaultwarden is compatible with the official <b>Bitwarden</b> apps – for browser, phone and PC.</p>
+    <ol>
+      <li>IT sends you an invitation. You then create your account at
+        <a href="{{ url('vaultwarden') }}">{{ url('vaultwarden') }}</a>.</li>
+      <li>You choose a <b>master password</b>. It encrypts your vault and <b>cannot be reset by anyone</b> – not even by IT. Choose a long sentence that you can remember.</li>
+{% if sso %}      <li>After that you can also sign in with the company account (“Enterprise Single Sign-On”, identifier: anything, e.g. <code>company</code>). You still need the master password to unlock.</li>
+{% endif %}      <li>Install the Bitwarden app, choose <b>“Self-hosted”</b> on the sign-in page and enter
+        <code>{{ url('vaultwarden') }}</code> as the server URL.</li>
+    </ol>
+  </section>
+{% endif %}
+
+{% if stack_enable_paperless | bool %}
+  <section id="dokumente">
+    <h2>Documents (Paperless)</h2>
+    <ul>
+      <li>Open: <a href="{{ url('paperless') }}">{{ url('paperless') }}</a>{% if sso %} – sign in with the company account{% endif %}.</li>
+      <li><b>Uploading:</b> simply drag a PDF or photo into the browser window. Paperless recognises the text automatically, after which you can search for any word in the document.</li>
+      <li><b>Organising:</b> instead of folders there are correspondents (e.g. “Electricity company”), document types (e.g. “Invoice”) and tags. Over time Paperless learns to suggest these itself.</li>
+      <li>There are phone apps (e.g. “Paperless Mobile”) for photographing and uploading.</li>
+    </ul>
+  </section>
+{% endif %}
+
+{% if stack_enable_immich | bool %}
+  <section id="fotos">
+    <h2>Photos (Immich)</h2>
+    <ul>
+      <li>Open: <a href="{{ url('immich') }}">{{ url('immich') }}</a>{% if sso %} – “Sign in with company account”{% endif %}.</li>
+      <li>Install the phone app “Immich” and enter <code>{{ url('immich') }}</code> as the server. The app can back up photos automatically (settings → backup).</li>
+    </ul>
+  </section>
+{% endif %}
+
+{% if stack_enable_wg_easy | bool %}
+  <section id="vpn">
+    <h2>Access on the go (VPN)</h2>
+    <p>From outside the office you can only reach the services via the VPN.</p>
+    <ol>
+      <li>Install the <b>WireGuard</b> app (phone: App Store / Play Store, PC: wireguard.com).</li>
+      <li>IT sets up access for you and gives you a QR code or a file.</li>
+      <li>In the app, “+” → scan the QR code or import the file. Turn on the switch to connect.</li>
+    </ol>
+    <p>You do not need the VPN on the office Wi-Fi.</p>
+  </section>
+{% endif %}
+
+  <section id="probleme">
+    <h2>Problems?</h2>
+    <h3>Page does not load</h3>
+    <ul>
+      <li>Are you in the company network (or connected via VPN)? The services cannot be reached from outside.</li>
+      <li>Check the address – it is listed above under <a href="#dienste">Services</a>.</li>
+    </ul>
+{% if selfsigned %}
+    <h3>Browser says “connection not secure”</h3>
+    <p>IT uses its own certificate. Once IT has installed the certificate on your device, the message disappears. Please accept the warning <b>only for the addresses listed here</b> and ask IT if in doubt.</p>
+{% endif %}
+    <h3>Signing in does not work</h3>
+    <ul>
+      <li>Check the Caps Lock key.</li>
+      <li>After several failed attempts the account is locked for a short time – wait 15 minutes.</li>
+{% if sso %}      <li>Forgot your password: see <a href="#anmelden">Signing in</a>.</li>
+{% endif %}    </ul>
+  </section>
+
+  <section id="kontakt">
+    <h2>Contact</h2>
+{% if stack_help_contact | length > 0 %}
+    <p class="contact">{{ stack_help_contact | e }}</p>
+{% else %}
+    <p>Please contact the people responsible for IT.</p>
+{% endif %}
+  </section>
+
+  <footer>Created by the Docker stack setup. Questions? See <a href="#kontakt">Contact</a>.</footer>
+</main>
+</body>
+</html>

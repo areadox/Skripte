@@ -2,7 +2,7 @@
 - name: Nur Debian/Ubuntu wird unterstützt
   ansible.builtin.assert:
     that: ansible_os_family == "Debian"
-    fail_msg: "Dieses Playbook ist für Debian/Ubuntu gedacht (gefunden: {{ ansible_distribution }})."
+    fail_msg: "Dieses Playbook ist für Debian/Ubuntu gedacht (gefunden: {{ ansible_distribution }}). | This playbook is meant for Debian/Ubuntu (found: {{ ansible_distribution }})."
     quiet: true
 
 - name: Prüfmodus (--check) nur bei vorhandener Installation
@@ -19,12 +19,13 @@
         fail_msg: >-
           Der Prüfmodus (--check) vergleicht mit einer vorhandenen Installation, hier ist der
           Stack aber noch nicht installiert. Bitte zuerst ohne --check ausführen.
+          | Check mode (--check) compares with an existing installation, but the stack is not installed here yet. Please run it without --check first.
         quiet: true
 
 - name: Host-IP prüfen
   ansible.builtin.assert:
     that: stack_host_ip is match('^([0-9]{1,3}\.){3}[0-9]{1,3}$')
-    fail_msg: "stack_host_ip ist ungültig ('{{ stack_host_ip }}'). Bitte im Inventory setzen."
+    fail_msg: "stack_host_ip ist ungültig ('{{ stack_host_ip }}'). Bitte im Inventory setzen. | stack_host_ip is invalid. Please set it in the inventory."
     quiet: true
 
 - name: Prüfen, ob die Server-IP per DHCP vergeben ist
@@ -44,6 +45,7 @@
         fail_msg: >-
           Unbekannter stack_dns_provider '{{ stack_dns_provider }}'.
           Erlaubt: {{ (_stack_dns_providers.keys() | list + ['internal']) | join(', ') }}
+          | Unknown stack_dns_provider, allowed values as listed.
         quiet: true
 
     - name: Zugangsdaten des DNS-Anbieters vorhanden?
@@ -52,13 +54,14 @@
         fail_msg: >-
           Für {{ stack_dns_provider }} fehlt stack_dns_credentials.{{ item }}
           (am besten in Ansible Vault ablegen).
+          | stack_dns_credentials.{{ item }} is missing (best kept in Ansible Vault).
         quiet: true
       loop: "{{ _stack_dns_providers[stack_dns_provider].env if _stack_acme | bool else [] }}"
 
     - name: Zugangsdaten ohne einfache Anführungszeichen?
       ansible.builtin.assert:
         that: "\"'\" not in (stack_dns_credentials[item] | string)"
-        fail_msg: "stack_dns_credentials.{{ item }} darf kein ' enthalten."
+        fail_msg: "stack_dns_credentials.{{ item }} darf kein ' enthalten. | must not contain '."
         quiet: true
       loop: "{{ _stack_dns_providers[stack_dns_provider].env if _stack_acme | bool else [] }}"
       no_log: true
@@ -73,6 +76,7 @@
       Das zentrale Login (stack_enable_sso) braucht eine Domain (stack_domain) mit
       echtem Let's-Encrypt-Zertifikat, also einen DNS-Anbieter mit API
       (stack_dns_provider nicht "internal"). Sonst vertrauen die Dienste dem Login nicht.
+      | The central login (stack_enable_sso) needs a domain (stack_domain) with a real Let's Encrypt certificate, i.e. a DNS provider with an API (stack_dns_provider not "internal").
     quiet: true
 
 - name: Weitere Dienste prüfen
@@ -90,6 +94,7 @@
           Weiterer Dienst "{{ item.title | default('?') }}": Titel und Adresse (http:// oder https://)
           sind Pflicht; login nur none/users/admins und nur mit zentralem Login;
           ohne Domain wird ein freier Port über 1023 gebraucht.
+          | Additional service: title and address (http:// or https://) are required; login only none/users/admins and only with the central login; without a domain a free port above 1023 is needed.
         quiet: true
       loop: "{{ stack_extra_services }}"
       loop_control:
@@ -110,6 +115,7 @@
         fail_msg: >-
           Bei den weiteren Diensten ist eine Subdomain oder ein Port doppelt vergeben
           bzw. kollidiert mit einem eingebauten Dienst.
+          | A subdomain or port of the additional services is used twice or clashes with a built-in service.
         quiet: true
 
 - name: Automatisches DNS-Update prüfen
@@ -123,12 +129,13 @@
       Das automatische DNS-Update braucht eine Domain mit DNS-Anbieter mit API
       (stack_dns_provider nicht "internal"), und stack_domain muss in der Zone
       "{{ _stack_dns_zone }}" liegen (sonst stack_dns_zone setzen).
+      | The automatic DNS update needs a domain with a DNS provider with an API, and stack_domain must be in the zone "{{ _stack_dns_zone }}" (otherwise set stack_dns_zone).
     quiet: true
 
 - name: Nur ein DNS-Filter gleichzeitig
   ansible.builtin.assert:
     that: not (stack_enable_adguard | bool and stack_enable_pihole | bool)
-    fail_msg: "AdGuard Home und Pi-hole belegen beide Port 53 – bitte nur einen von beiden aktivieren."
+    fail_msg: "AdGuard Home und Pi-hole belegen beide Port 53 – bitte nur einen von beiden aktivieren. | AdGuard Home and Pi-hole both use port 53 – please enable only one of them."
     quiet: true
 
 - name: VPN-Einstellungen prüfen
@@ -139,6 +146,7 @@
       Für das VPN (wg-easy) fehlt stack_vpn_host: die öffentliche Adresse des
       Servers (DynDNS-Name oder feste IP). Am Router UDP-Port {{ stack_vpn_port }}
       auf {{ stack_host_ip }} weiterleiten.
+      | The VPN (wg-easy) needs stack_vpn_host: the public address of the server (DynDNS name or fixed IP). Forward UDP port {{ stack_vpn_port }} to {{ stack_host_ip }} in the router.
     quiet: true
 
 - name: E-Mail-Einstellungen prüfen
@@ -151,6 +159,7 @@
     fail_msg: >-
       E-Mail: stack_smtp_from muss gesetzt sein, stack_smtp_security muss
       starttls, force_tls oder off sein, und das Passwort darf kein ' enthalten.
+      | Email: stack_smtp_from must be set, stack_smtp_security must be starttls, force_tls or off, and the password must not contain '.
     quiet: true
 
 - name: Backup-Einstellungen prüfen
@@ -162,6 +171,7 @@
     fail_msg: >-
       Backup ist aktiv, aber stack_backup_repository oder stack_backup_password
       (mind. 12 Zeichen) fehlt. Entweder setzen oder stack_backup_enabled: false.
+      | Backup is enabled, but stack_backup_repository or stack_backup_password (at least 12 characters) is missing. Set them or use stack_backup_enabled: false.
     quiet: true
 
 - name: Alte Compose-Datei der ersten Skriptversion beiseitelegen
@@ -211,4 +221,5 @@
           werden etwa {{ _needed }} GB (Immich allein ca. 15 GB). Platte vergrößern
           (Ubuntu: evtl. ungenutzten LVM-Platz mit "lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv"
           freigeben) oder Dienste abwählen. Prüfung abschalten: stack_skip_disk_check: true
-        success_msg: "{{ _stack_free_gb.stdout }} GB frei, benötigt ca. {{ _needed }} GB"
+          | Not enough disk space for Docker: {{ _stack_free_gb.stdout }} GB free, about {{ _needed }} GB needed (Immich alone approx. 15 GB). Enlarge the drive or deselect services. Turn off this check: stack_skip_disk_check: true
+        success_msg: "{{ _stack_free_gb.stdout }} GB frei, benötigt ca. {{ _needed }} GB | {{ _stack_free_gb.stdout }} GB free, approx. {{ _needed }} GB needed"

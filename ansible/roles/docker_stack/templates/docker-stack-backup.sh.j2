@@ -54,27 +54,27 @@ dump_databases() {
     chmod 700 "$DUMP_DIR"
 {% if stack_enable_paperless | bool %}
 
-    log "Paperless-Datenbank sichern..."
+    log "{{ 'Backing up the Paperless database...' if _stack_en else 'Paperless-Datenbank sichern...' }}"
     docker exec paperless-db pg_dump -U paperless -d paperless --clean --if-exists \
         | gzip > "$DUMP_DIR/paperless.sql.gz.tmp"
     mv "$DUMP_DIR/paperless.sql.gz.tmp" "$DUMP_DIR/paperless.sql.gz"
 {% endif %}
 {% if stack_enable_immich | bool %}
 
-    log "Immich-Datenbank sichern..."
+    log "{{ 'Backing up the Immich database...' if _stack_en else 'Immich-Datenbank sichern...' }}"
     docker exec immich_postgres pg_dumpall --clean --if-exists -U postgres \
         | gzip > "$DUMP_DIR/immich.sql.gz.tmp"
     mv "$DUMP_DIR/immich.sql.gz.tmp" "$DUMP_DIR/immich.sql.gz"
 {% endif %}
 {% if stack_enable_vaultwarden | bool %}
 
-    log "Vaultwarden-Datenbank sichern..."
+    log "{{ 'Backing up the Vaultwarden database...' if _stack_en else 'Vaultwarden-Datenbank sichern...' }}"
     rm -f "$DUMP_DIR/vaultwarden.sqlite3"
     sqlite3 "$STACK_DIR/vaultwarden/data/db.sqlite3" ".backup '$DUMP_DIR/vaultwarden.sqlite3'"
 {% endif %}
 {% if _stack_sso | bool %}
 
-    log "Benutzer (LLDAP) und Login-Daten (Authelia) sichern..."
+    log "{{ 'Backing up users (LLDAP) and login data (Authelia)...' if _stack_en else 'Benutzer (LLDAP) und Login-Daten (Authelia) sichern...' }}"
     rm -f "$DUMP_DIR/lldap.sqlite3" "$DUMP_DIR/authelia.sqlite3"
     sqlite3 "$STACK_DIR/lldap/users.db" ".backup '$DUMP_DIR/lldap.sqlite3'"
     sqlite3 "$STACK_DIR/authelia/db.sqlite3" ".backup '$DUMP_DIR/authelia.sqlite3'"
@@ -85,16 +85,16 @@ dump_databases() {
 run_backup() {
     exec 9>"$LOCK_FILE"
     if ! flock -n 9; then
-        log "Es läuft bereits ein Backup – Abbruch."
+        log "{{ 'A backup is already running – aborting.' if _stack_en else 'Es läuft bereits ein Backup – Abbruch.' }}"
         exit 1
     fi
 
-    trap 'log "FEHLER: Backup fehlgeschlagen (Zeile $LINENO)"; hc_ping /fail' ERR
+    trap 'log "{{ 'ERROR: backup failed (line $LINENO)' if _stack_en else 'FEHLER: Backup fehlgeschlagen (Zeile $LINENO)' }}"; hc_ping /fail' ERR
     hc_ping /start
 
     dump_databases
 
-    log "Dateien sichern nach $RESTIC_REPOSITORY ..."
+    log "{{ 'Backing up files to $RESTIC_REPOSITORY ...' if _stack_en else 'Dateien sichern nach $RESTIC_REPOSITORY ...' }}"
     restic backup --tag docker-stack --exclude-caches \
         --exclude "$STACK_DIR/paperless/db" \
         --exclude "$STACK_DIR/paperless/redis" \
@@ -106,7 +106,7 @@ run_backup() {
 {% endif %}
         "$STACK_DIR"
 
-    log "Alte Sicherungen aufräumen..."
+    log "{{ 'Cleaning up old backups...' if _stack_en else 'Alte Sicherungen aufräumen...' }}"
     restic forget --prune --tag docker-stack \
         --keep-daily {{ stack_backup_keep_daily }} \
         --keep-weekly {{ stack_backup_keep_weekly }} \
@@ -114,20 +114,20 @@ run_backup() {
 
     # Sonntags das Repository prüfen (inkl. Stichprobe der Daten)
     if [[ "$(date +%u)" -eq 7 ]]; then
-        log "Repository prüfen..."
+        log "{{ 'Checking the repository...' if _stack_en else 'Repository prüfen...' }}"
         restic check --read-data-subset=5%
     fi
 
     hc_ping ""
-    log "Backup erfolgreich."
+    log "{{ 'Backup successful.' if _stack_en else 'Backup erfolgreich.' }}"
 }
 
 init_repo() {
     if restic cat config >/dev/null 2>&1; then
-        echo "Repository bereits vorhanden: $RESTIC_REPOSITORY"
+        echo "{{ 'Repository already exists:' if _stack_en else 'Repository bereits vorhanden:' }} $RESTIC_REPOSITORY"
     else
         restic init
-        echo "Repository angelegt: $RESTIC_REPOSITORY"
+        echo "{{ 'Repository created:' if _stack_en else 'Repository angelegt:' }} $RESTIC_REPOSITORY"
     fi
 }
 
@@ -137,7 +137,7 @@ case "${1:-run}" in
     snapshots) restic snapshots --tag docker-stack ;;
     restic)    shift; restic "$@" ;;
     *)
-        echo "Verwendung: $0 [run|init|snapshots|restic <befehl>]" >&2
+        echo "{{ 'Usage: $0 [run|init|snapshots|restic <command>]' if _stack_en else 'Verwendung: $0 [run|init|snapshots|restic <befehl>]' }}" >&2
         exit 2
         ;;
 esac

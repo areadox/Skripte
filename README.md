@@ -161,6 +161,16 @@ Die Antworten landen in `ansible/inventory/local.yml`. Dort kannst du sie späte
 
 Das Skript installiert Ansible in `/opt/docker-stack-ansible` und führt das Playbook lokal aus. Mit `sudo ./Docker_stack.sh --check --diff` siehst du vorher, was sich ändern würde. Das geht erst, wenn der Stack einmal installiert ist. Zentrales Login, AdGuard-Einrichtung und Heimdall-Kacheln werden dabei nicht geprüft.
 
+### Sprache
+
+Die Installer, die Hilfeseite, die Übersicht am Ende und die Namen der Heimdall-Kacheln gibt es auf Deutsch und Englisch.
+
+- **Terminal:** Es gilt die Sprache des Systems. Selbst wählen: `sudo ./Docker_stack.sh --lang de` oder `--lang en` (als erste Angabe).
+- **Browser:** Es gilt die Sprache des Browsers. Umschalten kannst du oben rechts auf der Seite.
+- Die Wahl steht im Inventory als `stack_language: de` oder `en`. Eine vorhandene Einrichtung ohne diesen Eintrag bleibt deutsch.
+- Adressen wie `https://fotos.<domain>` und die Gruppe `benutzer` sind in beiden Sprachen gleich.
+- Das ausführliche Protokoll des Playbooks ist deutsch.
+
 ## Variante 2: Ein oder mehrere Server per Ansible vom Admin-PC
 
 Voraussetzungen: Ansible ab Version 2.16 und SSH-Zugang mit sudo-Rechten zum Server.

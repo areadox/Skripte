@@ -10,7 +10,7 @@
 
     - name: Hilfeseite schreiben
       ansible.builtin.template:
-        src: hilfe.html.j2
+        src: "{{ 'hilfe.en.html.j2' if _stack_en else 'hilfe.html.j2' }}"
         dest: "{{ stack_dir }}/hilfe/index.html"
         mode: "0644"
 

@@ -141,11 +141,11 @@ sudo ./Docker_stack.sh --web
 
 A link with an access code appears in the terminal, e.g. `https://192.168.1.10:8888/?token=…`. Open it in the browser of another device on the same network. The browser warns once about the self-signed certificate; that is normal here.
 
-In the form you choose the services, optionally a domain and DNS provider, and the backup target. The storage space required is shown immediately. After clicking **Installieren** (Install) you see the progress live. At the end, the page shows the addresses, the credentials and the backup password for you to note down.
+In the form you choose the services, optionally a domain and DNS provider, and the backup target. The storage space required is shown immediately. After clicking **Install** you see the progress live. At the end, the page shows the addresses, the credentials and the backup password for you to note down.
 
-**Drucken / als PDF speichern** (Print / save as PDF) gives you a one-page **credentials sheet** for the safe. It contains all addresses and passwords, the backup target and backup password, short restore instructions and fields for storage location and signature.
+**Print / save as PDF** gives you a one-page **credentials sheet** for the safe. It contains all addresses and passwords, the backup target and backup password, short restore instructions and fields for storage location and signature.
 
-- The installer can only be reached with the access code and only runs during setup. It ends with **Installer beenden** (Quit installer) or after 60 minutes of inactivity.
+- The installer can only be reached with the access code and only runs during setup. It ends with **Close installer** or after 60 minutes of inactivity.
 - It writes the same `ansible/inventory/local.yml` as the terminal prompts. The two methods are therefore interchangeable.
 - Later changes: start `--web` again. Stored credentials are kept if you leave the fields empty. An existing backup password is never changed.
 - Different port: `sudo ./Docker_stack.sh --web --port 9999`
@@ -161,7 +161,17 @@ Without `--web`, the script asks for the settings in the terminal on first start
 
 The answers are stored in `ansible/inventory/local.yml`. You can change them there by hand later or have them asked again with `sudo ./Docker_stack.sh --setup`. Later starts install or update without asking.
 
-The script installs Ansible in `/opt/docker-stack-ansible` and runs the playbook locally. `sudo ./Docker_stack.sh --check --diff` shows you beforehand what would change.
+The script installs Ansible in `/opt/docker-stack-ansible` and runs the playbook locally. `sudo ./Docker_stack.sh --check --diff` shows you beforehand what would change. This only works once the stack has been installed. The central login, the AdGuard setup and the Heimdall tiles are not checked.
+
+### Language
+
+The installers, the help page, the final overview and the names of the Heimdall tiles are available in German and English.
+
+- **Terminal:** the language of the system is used. To choose it yourself: `sudo ./Docker_stack.sh --lang en` or `--lang de` (as the first option).
+- **Browser:** the language of the browser is used. You can switch at the top right of the page.
+- The choice is stored in the inventory as `stack_language: en` or `de`. An existing setup without this entry stays German.
+- Addresses such as `https://fotos.<domain>` and the group `benutzer` are the same in both languages.
+- The detailed log of the playbook is in German.
 
 ## Option 2: One or more servers via Ansible from the admin PC
 
@@ -266,7 +276,7 @@ Via the same Caddy, **other devices and programs on the network** can also get a
 
 If you wish, you also get a **tile in Heimdall**, an **entry on the help page** and, if the central login is active, **login protection** (all users or admins only).
 
-**In the web installer** (`sudo ./Docker_stack.sh --web`, section *Weitere Dienste mit HTTPS* (More services with HTTPS)) you create, change or remove services. The address at which the service will be available is shown immediately as a preview. When you save, everything is set up again. The other settings remain unchanged.
+**In the web installer** (`sudo ./Docker_stack.sh --web`, section *More services with HTTPS*) you create, change or remove services. The address at which the service will be available is shown immediately as a preview. When you save, everything is set up again. The other settings remain unchanged.
 
 **Or add them in the inventory**, e.g. in `ansible/inventory/local.yml`:
 
@@ -338,16 +348,41 @@ sudo journalctl -u docker-stack-backup
    ```
    If the script is not installed yet, `restic -r <repo> restore latest --target /` works too.
 2. Run the playbook or `Docker_stack.sh`. The restored `.secrets` makes sure that the passwords match again.
-3. Import the databases from the dumps:
+3. Import the databases from the dumps. Only root can read the folders, so open a root shell with `sudo -i` first. Import only the services you use. The programs are stopped while you do this so that they do not access the database at the same time.
+
+   **Paperless:**
    ```bash
+   docker stop paperless
    gunzip -c /opt/docker_services/backup-dumps/paperless.sql.gz | docker exec -i paperless-db psql -U paperless -d paperless
+   docker start paperless
    ```
+   **Immich** (the existing database cannot be replaced without stopping it):
    ```bash
-   gunzip -c /opt/docker_services/backup-dumps/immich.sql.gz | docker exec -i immich_postgres psql -U postgres -d postgres
+   docker stop immich_server
+   gunzip -c /opt/docker_services/backup-dumps/immich.sql.gz \
+     | sed "s/SELECT pg_catalog.set_config('search_path', '', false);/SELECT pg_catalog.set_config('search_path', 'public, pg_catalog', true);/g" \
+     | docker exec -i immich_postgres psql -U postgres -d postgres
+   docker start immich_server
    ```
+   The messages `current user cannot be dropped` and `role "postgres" already exists` are normal here.
+
+   **Vaultwarden:**
    ```bash
-   docker stop vaultwarden && cp /opt/docker_services/backup-dumps/vaultwarden.sqlite3 /opt/docker_services/vaultwarden/data/db.sqlite3 && docker start vaultwarden
+   docker stop vaultwarden
+   rm -f /opt/docker_services/vaultwarden/data/db.sqlite3-wal /opt/docker_services/vaultwarden/data/db.sqlite3-shm
+   cp /opt/docker_services/backup-dumps/vaultwarden.sqlite3 /opt/docker_services/vaultwarden/data/db.sqlite3
+   docker start vaultwarden
    ```
+   **Central login** (LLDAP with users and groups, Authelia with the two-factor devices), only if it is set up:
+   ```bash
+   docker stop authelia lldap
+   rm -f /opt/docker_services/lldap/users.db-wal /opt/docker_services/lldap/users.db-shm
+   rm -f /opt/docker_services/authelia/db.sqlite3-wal /opt/docker_services/authelia/db.sqlite3-shm
+   cp /opt/docker_services/backup-dumps/lldap.sqlite3 /opt/docker_services/lldap/users.db
+   cp /opt/docker_services/backup-dumps/authelia.sqlite3 /opt/docker_services/authelia/db.sqlite3
+   docker start lldap authelia
+   ```
+   Both databases are tied to keys from `.secrets`. They only work together with the `.secrets` from the same backup.
 
 For Immich there are detailed instructions at https://docs.immich.app/administration/backup-and-restore.
 
@@ -407,9 +442,9 @@ curl -fsSL https://raw.githubusercontent.com/areadox/intra_https/main/install.sh
 
 Then:
 
-- In the web installer, leave the domain empty and tick **"HTTPS stellt ein anderer Server bereit"** (HTTPS is provided by another server), and enter that server's domain. In the inventory this is called `stack_proxy_domain` (optionally `stack_proxy_ip`).
+- In the web installer, leave the domain empty and tick **"Another server provides HTTPS"**, and enter that server's domain. In the inventory this is called `stack_proxy_domain` (optionally `stack_proxy_ip`).
 - The stack then publishes a list of its services at `http://<IP>:8082/dienste.json`. It contains no passwords.
-- In Interne HTTPS, under *Dienste* (Services), read it in with **"+ Hinzufügen → Aus Docker-Stack übernehmen"** (+ Add → Take over from Docker stack). If services are added to the stack, simply take them over again.
+- In Internal HTTPS, under *Services*, read it in with **"+ Add → Import from Docker stack"**. If services are added to the stack, simply import them again.
 - Both projects are **updated independently** (`sudo interne-https update` or `git pull` here). They are only connected through `dienste.json`, whose format is defined in [STACK-SCHNITTSTELLE.en.md](https://github.com/areadox/intra_https/blob/main/STACK-SCHNITTSTELLE.en.md) and will only be extended.
 
 Details: [README of Interne HTTPS](https://github.com/areadox/intra_https/blob/main/README.en.md). The central login still needs its own domain in the stack.
@@ -456,7 +491,7 @@ In **Heimdall**, the playbook automatically creates tiles for all services and t
 
 ### Sending e-mail
 
-Optional. Used for Diun's update messages, invitations in Vaultwarden and "forgotten password" in Paperless. You set it up in the web installer (section *E-Mail-Versand* (Sending e-mail)) or in the inventory via `stack_smtp_host`, `stack_smtp_port`, `stack_smtp_security`, `stack_smtp_username`, `stack_smtp_password`, `stack_smtp_from` and `stack_notify_email`.
+Optional. Used for Diun's update messages, invitations in Vaultwarden and "forgotten password" in Paperless. You set it up in the web installer (section *Sending email*) or in the inventory via `stack_smtp_host`, `stack_smtp_port`, `stack_smtp_security`, `stack_smtp_username`, `stack_smtp_password`, `stack_smtp_from` and `stack_notify_email`.
 
 ---
 

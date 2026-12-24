@@ -247,7 +247,7 @@ services:
       OAUTH_OIDC_SERVER: {{ _stack_sso_url }}
       OAUTH_OIDC_CLIENT_ID: wg-easy
       OAUTH_OIDC_CLIENT_SECRET: ${OIDC_SECRET_WG_EASY}
-      OAUTH_OIDC_NAME: Firmen-Login
+      OAUTH_OIDC_NAME: {{ 'Company login' if _stack_en else 'Firmen-Login' }}
       OAUTH_AUTO_REGISTER: "true"
 {% endif %}
     volumes:

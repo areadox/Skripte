@@ -9,6 +9,9 @@ all:
           ansible_connection: local
           ansible_python_interpreter: /usr/bin/python3
 
+          # Sprache von Hilfeseite, Übersicht und Kacheln / language: de, en
+          # stack_language: de
+
           # Optional: IP manuell festlegen (sonst automatisch)
           # stack_host_ip: 192.168.1.10
 

@@ -3,14 +3,14 @@
   ansible.builtin.debug:
     msg: >-
       {{
-        ['Web-Oberflächen:']
+        [('Web interfaces:' if _stack_en else 'Web-Oberflächen:')]
         + _stack_summary_lines
         + ['',
-           'Passwörter:      sudo cat ' ~ stack_dir ~ '/.secrets',
+           ('Passwords:       sudo cat ' if _stack_en else 'Passwörter:      sudo cat ') ~ stack_dir ~ '/.secrets',
            'Backup:          ' ~ ((stack_backup_enabled | bool)
-                                  | ternary('täglich ' ~ stack_backup_schedule ~ ' -> ' ~ stack_backup_repository
-                                            ~ '  (manuell: sudo docker-stack-backup run)',
-                                            'DEAKTIVIERT'))]
+                                  | ternary(('daily ' if _stack_en else 'täglich ') ~ stack_backup_schedule ~ ' -> ' ~ stack_backup_repository
+                                            ~ ('  (manually: sudo docker-stack-backup run)' if _stack_en else '  (manuell: sudo docker-stack-backup run)'),
+                                            ('DISABLED' if _stack_en else 'DEAKTIVIERT')))]
         + _stack_https_hint
         + _stack_extra_hints
       }}
@@ -28,14 +28,14 @@
       {{ out }}
     _stack_https_hint: >-
       {%- if _stack_domain_mode | bool and not (_stack_acme | bool) -%}
-      {{ ['', 'HTTPS mit eigener CA: Root-Zertifikat auf allen Geräten installieren:',
+      {{ ['', ('HTTPS with your own CA: install the root certificate on all devices:' if _stack_en else 'HTTPS mit eigener CA: Root-Zertifikat auf allen Geräten installieren:'),
           '  ' ~ stack_dir ~ '/caddy/data/caddy/pki/authorities/local/root.crt'] }}
       {%- elif _stack_ddns | bool -%}
-      {{ ['', 'DNS: *.' ~ stack_domain ~ ' wird automatisch auf die aktuelle Server-IP gesetzt (Dienst "dyndns", Log: docker logs dyndns).'] }}
+      {{ ['', 'DNS: *.' ~ stack_domain ~ (' is set to the current server IP automatically (service "dyndns", log: docker logs dyndns).' if _stack_en else ' wird automatisch auf die aktuelle Server-IP gesetzt (Dienst "dyndns", Log: docker logs dyndns).')] }}
       {%- elif _stack_domain_mode | bool -%}
-      {{ ['', 'DNS: *.' ~ stack_domain ~ ' muss auf ' ~ stack_host_ip ~ ' zeigen.'] }}
+      {{ ['', 'DNS: *.' ~ stack_domain ~ (' must point to ' if _stack_en else ' muss auf ') ~ stack_host_ip ~ ('.' if _stack_en else ' zeigen.')] }}
       {%- elif stack_enable_vaultwarden | bool -%}
-      {{ ['', 'Vaultwarden nutzt ein selbstsigniertes Zertifikat. Für die Apps die CA importieren:',
+      {{ ['', ('Vaultwarden uses a self-signed certificate. Import the CA for the apps:' if _stack_en else 'Vaultwarden nutzt ein selbstsigniertes Zertifikat. Für die Apps die CA importieren:'),
           '  ' ~ stack_dir ~ '/caddy/data/caddy/pki/authorities/local/root.crt'] }}
       {%- else -%}
       {{ [] }}
@@ -43,41 +43,42 @@
     _stack_extra_hints: >-
       {%- set out = [] -%}
       {%- if (_stack_ip_dhcp.stdout | default('0') | int) > 0 and (not (_stack_ddns | bool) or stack_enable_adguard | bool or stack_enable_pihole | bool) -%}
-        {%- set _ = out.extend(['', 'ACHTUNG: Die Server-IP ' ~ stack_host_ip ~ ' kommt per DHCP vom Router. Bitte dort fest'
-            ~ ' reservieren ("DHCP-Reservierung"), sonst ist nach einer IP-Änderung nichts mehr erreichbar.']) -%}
+        {%- set _ = out.extend(['', ('WARNING: The server IP ' if _stack_en else 'ACHTUNG: Die Server-IP ') ~ stack_host_ip ~ (' comes from the router via DHCP. Please reserve it there' if _stack_en else ' kommt per DHCP vom Router. Bitte dort fest')
+            ~ (' ("DHCP reservation"), otherwise nothing can be reached after an IP change.' if _stack_en else ' reservieren ("DHCP-Reservierung"), sonst ist nach einer IP-Änderung nichts mehr erreichbar.')]) -%}
       {%- endif -%}
       {%- if stack_enable_wg_easy | bool -%}
-        {%- set _ = out.extend(['', 'VPN: Am Router UDP-Port ' ~ stack_vpn_port ~ ' auf ' ~ stack_host_ip
-            ~ ' weiterleiten. Geräte in der VPN-Oberfläche anlegen (QR-Code für die WireGuard-App).']) -%}
+        {%- set _ = out.extend(['', ('VPN: In the router, forward UDP port ' if _stack_en else 'VPN: Am Router UDP-Port ') ~ stack_vpn_port ~ (' to ' if _stack_en else ' auf ') ~ stack_host_ip
+            ~ ('. Add devices in the VPN interface (QR code for the WireGuard app).' if _stack_en
+               else ' weiterleiten. Geräte in der VPN-Oberfläche anlegen (QR-Code für die WireGuard-App).')]) -%}
       {%- endif -%}
       {%- if _stack_proxy_mode | bool -%}
-        {%- set _ = out.extend(['', 'HTTPS über externen Proxy (' ~ stack_proxy_domain ~ '): Dienste dort übernehmen – in Interne HTTPS'
-            ~ ' (github.com/areadox/intra_https) „+ Hinzufügen → Aus Docker-Stack übernehmen“ mit Adresse ' ~ stack_host_ip ~ ':' ~ stack_port_help
-            ~ ' (Liste: http://' ~ stack_host_ip ~ ':' ~ stack_port_help ~ '/dienste.json).']) -%}
+        {%- set _ = out.extend(['', ('HTTPS via external proxy (' if _stack_en else 'HTTPS über externen Proxy (') ~ stack_proxy_domain ~ ('): import the services there – in Internal HTTPS' if _stack_en else '): Dienste dort übernehmen – in Interne HTTPS')
+            ~ (' (github.com/areadox/intra_https) “+ Add → Import from Docker stack” with the address ' if _stack_en else ' (github.com/areadox/intra_https) „+ Hinzufügen → Aus Docker-Stack übernehmen“ mit Adresse ') ~ stack_host_ip ~ ':' ~ stack_port_help
+            ~ (' (list: http://' if _stack_en else ' (Liste: http://') ~ stack_host_ip ~ ':' ~ stack_port_help ~ '/dienste.json).']) -%}
       {%- endif -%}
       {%- if _stack_sso | bool -%}
-        {%- set _ = out.extend(['', 'Zentrales Login: ' ~ _stack_sso_url ~ ' – Benutzer ' ~ stack_sso_admin_user
-            ~ ' (Startpasswort SSO_ADMIN_PASSWORD in .secrets). Zwei-Faktor einrichten, dann Mitarbeitende unter https://'
-            ~ stack_subdomain_lldap ~ '.' ~ stack_domain ~ ' anlegen (Gruppe benutzer, IT zusätzlich admins).']) -%}
+        {%- set _ = out.extend(['', ('Central login: ' if _stack_en else 'Zentrales Login: ') ~ _stack_sso_url ~ (' – user ' if _stack_en else ' – Benutzer ') ~ stack_sso_admin_user
+            ~ (' (initial password SSO_ADMIN_PASSWORD in .secrets). Set up two-factor, then add employees at https://' if _stack_en else ' (Startpasswort SSO_ADMIN_PASSWORD in .secrets). Zwei-Faktor einrichten, dann Mitarbeitende unter https://')
+            ~ stack_subdomain_lldap ~ '.' ~ stack_domain ~ (' (group benutzer, IT also admins).' if _stack_en else ' anlegen (Gruppe benutzer, IT zusätzlich admins).')]) -%}
       {%- endif -%}
       {%- if stack_enable_sso | bool and not (_stack_sso | bool) -%}
-        {%- set _ = out.extend(['', 'Zentrales Login ist NICHT aktiv: braucht stack_domain und einen DNS-Anbieter mit API.']) -%}
+        {%- set _ = out.extend(['', ('Central login is NOT active: it needs stack_domain and a DNS provider with an API.' if _stack_en else 'Zentrales Login ist NICHT aktiv: braucht stack_domain und einen DNS-Anbieter mit API.')]) -%}
       {%- endif -%}
       {%- if stack_enable_pihole | bool -%}
-        {%- set _ = out.extend(['', 'DNS: Im Router (DHCP) ' ~ stack_host_ip
-            ~ ' als DNS-Server eintragen, damit alle Geräte Pi-hole nutzen.']) -%}
+        {%- set _ = out.extend(['', ('DNS: In the router (DHCP), enter ' if _stack_en else 'DNS: Im Router (DHCP) ') ~ stack_host_ip
+            ~ (' as the DNS server so that all devices use Pi-hole.' if _stack_en else ' als DNS-Server eintragen, damit alle Geräte Pi-hole nutzen.')]) -%}
       {%- endif -%}
       {%- if stack_enable_adguard | bool -%}
-        {%- set _ = out.extend(['', 'DNS: Im Router (DHCP) ' ~ stack_host_ip
-            ~ ' als DNS-Server eintragen, damit alle Geräte AdGuard nutzen.']) -%}
+        {%- set _ = out.extend(['', ('DNS: In the router (DHCP), enter ' if _stack_en else 'DNS: Im Router (DHCP) ') ~ stack_host_ip
+            ~ (' as the DNS server so that all devices use AdGuard.' if _stack_en else ' als DNS-Server eintragen, damit alle Geräte AdGuard nutzen.')]) -%}
       {%- endif -%}
       {%- if stack_enable_uptime_kuma | bool -%}
-        {%- set _ = out.extend(['', 'Uptime Kuma: Monitore für die Dienste anlegen. Für das Backup einen'
-            ~ ' Push-Monitor anlegen und dessen URL als stack_backup_healthcheck_url eintragen.']) -%}
+        {%- set _ = out.extend(['', ('Uptime Kuma: create monitors for the services. For the backup, create a' if _stack_en else 'Uptime Kuma: Monitore für die Dienste anlegen. Für das Backup einen')
+            ~ (' push monitor and enter its URL as stack_backup_healthcheck_url.' if _stack_en else ' Push-Monitor anlegen und dessen URL als stack_backup_healthcheck_url eintragen.')]) -%}
       {%- endif -%}
       {%- if stack_enable_diun | bool and not (_stack_smtp_enabled | bool and stack_notify_email | length > 0)
              and stack_diun_extra_env | length == 0 -%}
-        {%- set _ = out.extend(['', 'Diun: Kein Benachrichtigungsweg eingerichtet (E-Mail) – neue Versionen'
-            ~ ' stehen nur im Log: docker logs diun']) -%}
+        {%- set _ = out.extend(['', ('Diun: No notification set up (email) – new versions' if _stack_en else 'Diun: Kein Benachrichtigungsweg eingerichtet (E-Mail) – neue Versionen')
+            ~ (' only appear in the log: docker logs diun' if _stack_en else ' stehen nur im Log: docker logs diun')]) -%}
       {%- endif -%}
       {{ out }}

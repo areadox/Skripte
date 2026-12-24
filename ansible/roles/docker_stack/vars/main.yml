@@ -1,6 +1,8 @@
 ---
 # Interne Werte der Rolle – normalerweise nicht überschreiben.
 
+# Englische Texte (Hilfeseite, Kacheln, Meldungen)?
+_stack_en: "{{ stack_language == 'en' }}"
 _stack_domain_mode: "{{ stack_domain | length > 0 }}"
 _stack_acme: "{{ (stack_domain | length > 0) and stack_dns_provider != 'internal' }}"
 
@@ -93,7 +95,7 @@ _stack_services:
     upstream_insecure: true
     port: "{{ stack_port_portainer }}"
     scheme: https
-    hint: "Benutzer: admin"
+    hint: "{{ 'User: admin' if _stack_en else 'Benutzer: admin' }}"
   - name: immich
     sso: oidc            # oidc = eigene Anmeldung über das Login, forward = Caddy fragt das Login
     admin_only: false
@@ -104,7 +106,7 @@ _stack_services:
     upstream_insecure: false
     port: "{{ stack_port_immich }}"
     scheme: http
-    hint: "Admin beim ersten Aufruf anlegen"
+    hint: "{{ 'Create the admin on the first visit' if _stack_en else 'Admin beim ersten Aufruf anlegen' }}"
   - name: paperless
     sso: oidc            # oidc = eigene Anmeldung über das Login, forward = Caddy fragt das Login
     admin_only: false
@@ -115,7 +117,7 @@ _stack_services:
     upstream_insecure: false
     port: "{{ stack_port_paperless }}"
     scheme: http
-    hint: "Benutzer: admin"
+    hint: "{{ 'User: admin' if _stack_en else 'Benutzer: admin' }}"
   - name: vaultwarden
     sso: oidc            # oidc = eigene Anmeldung über das Login, forward = Caddy fragt das Login
     admin_only: false
@@ -126,7 +128,7 @@ _stack_services:
     upstream_insecure: false
     port: "{{ stack_port_vaultwarden }}"
     scheme: https
-    hint: "Admin-Panel: /admin (Token in .secrets)"
+    hint: "{{ 'Admin panel: /admin (token in .secrets)' if _stack_en else 'Admin-Panel: /admin (Token in .secrets)' }}"
   - name: heimdall
     sso: forward            # oidc = eigene Anmeldung über das Login, forward = Caddy fragt das Login
     admin_only: false
@@ -148,7 +150,7 @@ _stack_services:
     upstream_insecure: false
     port: "{{ stack_port_uptime_kuma }}"
     scheme: http
-    hint: "Admin beim ersten Aufruf anlegen"
+    hint: "{{ 'Create the admin on the first visit' if _stack_en else 'Admin beim ersten Aufruf anlegen' }}"
   - name: wg_easy
     sso: oidc            # oidc = eigene Anmeldung über das Login, forward = Caddy fragt das Login
     admin_only: true
@@ -159,7 +161,7 @@ _stack_services:
     upstream_insecure: false
     port: "{{ stack_port_wg_easy }}"
     scheme: https
-    hint: "Benutzer: admin"
+    hint: "{{ 'User: admin' if _stack_en else 'Benutzer: admin' }}"
   - name: adguard
     sso: forward            # oidc = eigene Anmeldung über das Login, forward = Caddy fragt das Login
     admin_only: true
@@ -170,7 +172,7 @@ _stack_services:
     upstream_insecure: false
     port: "{{ stack_port_adguard }}"
     scheme: http
-    hint: "Benutzer: admin"
+    hint: "{{ 'User: admin' if _stack_en else 'Benutzer: admin' }}"
 
 # Passwörter, die erzeugt und in {{ stack_dir }}/.secrets gespeichert werden
 # (gleiches Format wie das frühere Bash-Skript -> bestehende Installationen bleiben gültig)
@@ -186,33 +188,33 @@ _stack_services:
     scheme: http
     # Pi-hole leitet "/" nur bei Aufruf über pi.hole auf /admin/ weiter -> Startpfad selbst setzen
     path: /admin/
-    hint: "Passwort: PIHOLE_PASSWORD in .secrets"
+    hint: "{{ 'Password: PIHOLE_PASSWORD in .secrets' if _stack_en else 'Passwort: PIHOLE_PASSWORD in .secrets' }}"
   - name: authelia
     sso: none
     admin_only: false
-    title: Mein Konto (Login)
+    title: "{{ 'My account (login)' if _stack_en else 'Mein Konto (Login)' }}"
     enabled: "{{ _stack_sso }}"
     subdomain: "{{ stack_subdomain_authelia }}"
     upstream: authelia:9091
     upstream_insecure: false
     port: 0
     scheme: https
-    hint: "Zwei-Faktor und Passwort ändern"
+    hint: "{{ 'Change two-factor and password' if _stack_en else 'Zwei-Faktor und Passwort ändern' }}"
   - name: lldap
     sso: none
     admin_only: true
-    title: Benutzerverwaltung
+    title: "{{ 'User management' if _stack_en else 'Benutzerverwaltung' }}"
     enabled: "{{ _stack_sso }}"
     subdomain: "{{ stack_subdomain_lldap }}"
     upstream: lldap:17170
     upstream_insecure: false
     port: 0
     scheme: https
-    hint: "Benutzer: admin (LLDAP_ADMIN_PASSWORD) oder IT-Admin"
+    hint: "{{ 'User: admin (LLDAP_ADMIN_PASSWORD) or IT admin' if _stack_en else 'Benutzer: admin (LLDAP_ADMIN_PASSWORD) oder IT-Admin' }}"
   - name: help
     sso: none
     admin_only: false
-    title: Hilfe
+    title: "{{ 'Help' if _stack_en else 'Hilfe' }}"
     enabled: "{{ stack_enable_help }}"
     subdomain: "{{ stack_subdomain_help }}"
     upstream: ""

@@ -40,6 +40,41 @@ from urllib.parse import parse_qs, urlparse
 import yaml
 
 COOKIE_NAME = "dsi_token"
+
+# --------------------------------------------------------------------------
+# Sprache (Deutsch/Englisch)
+# --------------------------------------------------------------------------
+HERE = os.path.dirname(os.path.abspath(__file__))
+LANG = "de"                     # aktive Sprache; der Installer wird immer nur von einer Person bedient
+LANG_CHOSEN = ""                # ausdrücklich gewählt (--lang oder Umschalter auf der Seite)
+
+
+def tr(de, en):
+    """Text in der aktiven Sprache."""
+    return en if LANG == "en" else de
+
+
+def load_table(name):
+    """Zeilen „deutsches Stück => englisches Stück“ einlesen."""
+    with open(os.path.join(HERE, name), encoding="utf-8") as f:
+        return dict(line.rstrip("\n").split(" => ", 1) for line in f if " => " in line and not line.startswith("#"))
+
+
+def translate_page(html):
+    """Seite ins Englische übertragen: längster passender Eintrag aus en.txt, Leerzeichen = beliebiger Leerraum."""
+    pairs = sorted(load_table("en.txt").items(), key=lambda kv: -len(kv[0]))
+    regex = re.compile("|".join("(" + re.sub(r"(\\ )+", r"\\s+", re.escape(de)) + ")" for de, _ in pairs))
+    return regex.sub(lambda m: pairs[m.lastindex - 1][1], html)
+
+
+def choose_language(accept):
+    """Reihenfolge: ausdrücklich gewählt, vorhandene Einrichtung, Sprache des Browsers."""
+    if LANG_CHOSEN:
+        return LANG_CHOSEN
+    if os.path.isfile(ARGS.inventory):
+        return "en" if load_hostvars().get("stack_language") == "en" else "de"
+    return "de" if (accept or "de").strip().lower().startswith("de") else "en"
+
 IDLE_TIMEOUT = 60 * 60          # Sekunden ohne Anfrage, bis der Installer sich beendet
 STACK_DIR = "/opt/docker_services"
 
@@ -67,6 +102,29 @@ SERVICES = [
     ("help", "Hilfeseite", "Anleitung für die Mitarbeitenden, mit Kacheln in Heimdall",
      "hilfe", 8082, "http", "ops", True),
 ]
+# Englische Titel und Beschreibungen der Dienste
+SERVICES_EN = {
+    "portainer": ("Portainer", "Management of the Docker containers"),
+    "immich": ("Immich", "Photos and videos (needs a lot of space)"),
+    "paperless": ("Paperless-ngx", "Document archive with text recognition"),
+    "vaultwarden": ("Vaultwarden", "Password manager (Bitwarden-compatible)"),
+    "heimdall": ("Heimdall", "Start page with links"),
+    "uptime_kuma": ("Uptime Kuma", "Monitors the services and reports outages"),
+    "diun": ("Diun", "Reports new versions of the services by email (does not install anything itself)"),
+    "auto_updates": ("Automatic security updates", "Install security updates of the operating system automatically"),
+    "wg_easy": ("VPN (WireGuard)", "Secure access on the go – needs a port forwarding in the router"),
+    "adguard": ("AdGuard Home", "Internal DNS server with ad filter – enter it as DNS in the router"),
+    "pihole": ("Pi-hole", "Alternative to AdGuard: DNS server with ad filter – enter it as DNS in the router"),
+    "sso": ("Central login", "One company account with two-factor for all services (needs a domain with Let's Encrypt)"),
+    "help": ("Help page", "Instructions for employees, with tiles in Heimdall"),
+}
+
+
+def service_text(name, title, desc=""):
+    """Titel und Beschreibung eines Dienstes in der aktiven Sprache."""
+    return SERVICES_EN[name] if LANG == "en" else (title, desc)
+
+
 SERVICE_DEFAULT = {sv[0]: sv[7] for sv in SERVICES}
 
 DNS_PROVIDERS = {
@@ -91,7 +149,7 @@ MANAGED_KEYS = {
     "stack_smtp_host", "stack_smtp_port", "stack_smtp_security", "stack_smtp_username",
     "stack_smtp_password", "stack_smtp_from", "stack_notify_email",
     "stack_sso_admin_email", "stack_company_name", "stack_help_contact", "stack_extra_services",
-    "stack_proxy_domain", "stack_proxy_ip",
+    "stack_proxy_domain", "stack_proxy_ip", "stack_language",
 } | {f"stack_enable_{sv[0]}" for sv in SERVICES}
 
 # Subdomains und Ports der eingebauten Dienste (für die Prüfung der weiteren Dienste)
@@ -259,69 +317,69 @@ def validate(data):
             raise ValueError
         s["host_ip"] = ip
     except ValueError:
-        errors["host_ip"] = "Bitte eine gültige IPv4-Adresse eingeben."
+        errors["host_ip"] = tr("Bitte eine gültige IPv4-Adresse eingeben.", "Please enter a valid IPv4 address.")
 
     services = data.get("services") or {}
     s["services"] = {sv[0]: bool(services.get(sv[0], False)) for sv in SERVICES}
     if not any(s["services"][sv[0]] for sv in SERVICES if sv[6] == "apps"):
-        errors["services"] = "Mindestens einen Dienst auswählen."
+        errors["services"] = tr("Mindestens einen Dienst auswählen.", "Select at least one service.")
 
     # VPN
     s["vpn_host"] = str(data.get("vpn_host", "")).strip()
     if s["services"].get("wg_easy"):
         if not s["vpn_host"]:
-            errors["vpn_host"] = "Öffentliche Adresse wird für das VPN benötigt."
+            errors["vpn_host"] = tr("Öffentliche Adresse wird für das VPN benötigt.", "The public address is needed for the VPN.")
         elif not RE_HOST.match(s["vpn_host"]):
-            errors["vpn_host"] = "Ungültige Adresse (Beispiel: firma.dyndns.org oder 203.0.113.10)."
+            errors["vpn_host"] = tr("Ungültige Adresse (Beispiel: firma.dyndns.org oder 203.0.113.10).", "Invalid address (example: company.dyndns.org or 203.0.113.10).")
 
     # E-Mail-Versand (optional)
     s["smtp_host"] = str(data.get("smtp_host", "")).strip()
     if s["smtp_host"]:
         if not RE_HOST.match(s["smtp_host"]):
-            errors["smtp_host"] = "Ungültiger Servername."
+            errors["smtp_host"] = tr("Ungültiger Servername.", "Invalid server name.")
         try:
             s["smtp_port"] = int(data.get("smtp_port") or 587)
             if not 0 < s["smtp_port"] < 65536:
                 raise ValueError
         except (TypeError, ValueError):
-            errors["smtp_port"] = "Ungültiger Port."
+            errors["smtp_port"] = tr("Ungültiger Port.", "Invalid port.")
             s["smtp_port"] = 587
         s["smtp_security"] = data.get("smtp_security", "starttls")
         if s["smtp_security"] not in ("starttls", "force_tls", "off"):
-            errors["smtp_security"] = "Bitte auswählen."
+            errors["smtp_security"] = tr("Bitte auswählen.", "Please choose.")
         s["smtp_username"] = str(data.get("smtp_username", "")).strip()
         s["smtp_password"] = str(data.get("smtp_password", "")) or str(saved.get("stack_smtp_password", ""))
         if "'" in s["smtp_password"]:
-            errors["smtp_password"] = "Darf kein ' enthalten."
+            errors["smtp_password"] = tr("Darf kein ' enthalten.", "Must not contain '.")
         s["smtp_from"] = str(data.get("smtp_from", "")).strip()
         if not RE_EMAIL.match(s["smtp_from"]):
-            errors["smtp_from"] = "Absender-Adresse wird benötigt."
+            errors["smtp_from"] = tr("Absender-Adresse wird benötigt.", "The sender address is required.")
         s["notify_email"] = str(data.get("notify_email", "")).strip()
         if s["notify_email"] and not RE_EMAIL.match(s["notify_email"]):
-            errors["notify_email"] = "Ungültige E-Mail-Adresse."
+            errors["notify_email"] = tr("Ungültige E-Mail-Adresse.", "Invalid email address.")
 
     if s["services"].get("adguard") and s["services"].get("pihole"):
-        errors["services_ops"] = "AdGuard Home und Pi-hole bitte nicht zusammen – beide sind DNS-Server (Port 53)."
+        errors["services_ops"] = tr("AdGuard Home und Pi-hole bitte nicht zusammen – beide sind DNS-Server (Port 53).", "Please do not use AdGuard Home and Pi-hole together – both are DNS servers (port 53).")
 
     domain = str(data.get("domain", "")).strip().lower().rstrip(".")
     # HTTPS über externen Proxy (nur ohne eigene Domain)
     s["proxy_domain"] = "" if domain else str(data.get("proxy_domain", "")).strip().lower().rstrip(".")
     s["proxy_ip"] = str(data.get("proxy_ip", "")).strip() if s["proxy_domain"] else ""
     if s["proxy_domain"] and not RE_DOMAIN.match(s["proxy_domain"]):
-        errors["proxy_domain"] = "Domain wie intranet.firma.de angeben."
+        errors["proxy_domain"] = tr("Domain wie intranet.firma.de angeben.", "Enter a domain like intranet.company.com.")
     if s["proxy_ip"]:
         try:
             if ipaddress.ip_address(s["proxy_ip"]).version != 4:
                 raise ValueError
         except ValueError:
-            errors["proxy_ip"] = "IPv4-Adresse des Proxy-Servers."
+            errors["proxy_ip"] = tr("IPv4-Adresse des Proxy-Servers.", "IPv4 address of the proxy server.")
     s["domain"] = domain
     if domain:
         if not RE_DOMAIN.match(domain):
-            errors["domain"] = "Ungültige Domain (Beispiel: intern.firma.de)."
+            errors["domain"] = tr("Ungültige Domain (Beispiel: intern.firma.de).", "Invalid domain (example: internal.company.com).")
         provider = data.get("dns_provider", "")
         if provider not in DNS_PROVIDERS:
-            errors["dns_provider"] = "Bitte einen Anbieter auswählen."
+            errors["dns_provider"] = tr("Bitte einen Anbieter auswählen.", "Please choose a provider.")
         else:
             s["dns_provider"] = provider
             old_creds = saved.get("stack_dns_credentials") or {}
@@ -330,27 +388,27 @@ def validate(data):
             for key in DNS_PROVIDERS[provider][1]:
                 value = str(new_creds.get(key, "")).strip() or str(old_creds.get(key, ""))
                 if not value:
-                    errors[f"cred_{key}"] = "Wird benötigt."
+                    errors[f"cred_{key}"] = tr("Wird benötigt.", "Required.")
                 elif "'" in value:
-                    errors[f"cred_{key}"] = "Darf kein ' enthalten."
+                    errors[f"cred_{key}"] = tr("Darf kein ' enthalten.", "Must not contain '.")
                 creds[key] = value
             s["dns_credentials"] = creds
         email = str(data.get("acme_email", "")).strip()
         if email and not RE_EMAIL.match(email):
-            errors["acme_email"] = "Ungültige E-Mail-Adresse."
+            errors["acme_email"] = tr("Ungültige E-Mail-Adresse.", "Invalid email address.")
         s["acme_email"] = email
         s["dns_auto_update"] = bool(data.get("dns_auto_update")) and data.get("dns_provider") != "internal"
 
     # Zentrales Login
     if s["services"].get("sso"):
         if not domain:
-            errors["sso"] = "Das zentrale Login braucht eine Domain (Abschnitt 4)."
+            errors["sso"] = tr("Das zentrale Login braucht eine Domain (Abschnitt 4).", "The central login needs a domain (section 4).")
         elif data.get("dns_provider") == "internal":
-            errors["sso"] = ("Das zentrale Login braucht ein echtes Zertifikat – bitte einen DNS-Anbieter "
-                             "statt „Eigene CA“ wählen.")
+            errors["sso"] = (tr("Das zentrale Login braucht ein echtes Zertifikat – bitte einen DNS-Anbieter "
+                             "statt „Eigene CA“ wählen.", "The central login needs a real certificate – please choose a DNS provider instead of “Own CA”."))
     s["sso_admin_email"] = str(data.get("sso_admin_email", "")).strip()
     if s["sso_admin_email"] and not RE_EMAIL.match(s["sso_admin_email"]):
-        errors["sso_admin_email"] = "Ungültige E-Mail-Adresse."
+        errors["sso_admin_email"] = tr("Ungültige E-Mail-Adresse.", "Invalid email address.")
     s["company_name"] = str(data.get("company_name", "")).strip()[:80]
     s["help_contact"] = str(data.get("help_contact", "")).strip()[:500]
 
@@ -359,14 +417,14 @@ def validate(data):
     for i, e in enumerate((data.get("extra_services") or [])[:50]):
         x = {"title": str(e.get("title", "")).strip()[:60], "url": str(e.get("url", "")).strip()}
         if not x["title"]:
-            errors[f"extra_{i}_title"] = "Name fehlt."
+            errors[f"extra_{i}_title"] = tr("Name fehlt.", "Name is missing.")
         if not RE_URL.match(x["url"]):
-            errors[f"extra_{i}_url"] = "Adresse wie http://192.168.1.20 oder https://nas.lan:5001 angeben."
+            errors[f"extra_{i}_url"] = tr("Adresse wie http://192.168.1.20 oder https://nas.lan:5001 angeben.", "Enter an address like http://192.168.1.20 or https://nas.lan:5001.")
         x["subdomain"] = slugify(str(e.get("subdomain", "")).strip() or x["title"])
         if not RE_SUBDOMAIN.match(x["subdomain"]):
-            errors[f"extra_{i}_subdomain"] = "Nur Kleinbuchstaben, Ziffern und Bindestrich."
+            errors[f"extra_{i}_subdomain"] = tr("Nur Kleinbuchstaben, Ziffern und Bindestrich.", "Only lower-case letters, digits and hyphens.")
         elif x["subdomain"] in RESERVED_SUBDOMAINS or x["subdomain"] in subs:
-            errors[f"extra_{i}_subdomain"] = "Schon vergeben."
+            errors[f"extra_{i}_subdomain"] = tr("Schon vergeben.", "Already taken.")
         subs.add(x["subdomain"])
         port_raw = str(e.get("port", "")).strip()
         if port_raw:
@@ -375,16 +433,16 @@ def validate(data):
                 if not 1024 <= x["port"] <= 65535:
                     raise ValueError
             except ValueError:
-                errors[f"extra_{i}_port"] = "Port zwischen 1024 und 65535."
+                errors[f"extra_{i}_port"] = tr("Port zwischen 1024 und 65535.", "Port between 1024 and 65535.")
                 x["port"] = 0
             if x.get("port") and (x["port"] in RESERVED_PORTS or x["port"] in ports):
-                errors[f"extra_{i}_port"] = "Port schon belegt."
+                errors[f"extra_{i}_port"] = tr("Port schon belegt.", "Port already in use.")
             ports.add(x.get("port"))
         elif not domain:
-            errors[f"extra_{i}_port"] = "Ohne Domain wird ein Port gebraucht (z.B. 9001)."
+            errors[f"extra_{i}_port"] = tr("Ohne Domain wird ein Port gebraucht (z.B. 9001).", "Without a domain a port is needed (e.g. 9001).")
         x["login"] = e.get("login", "none") if e.get("login") in ("none", "users", "admins") else "none"
         if x["login"] != "none" and not s["services"].get("sso"):
-            errors[f"extra_{i}_login"] = "Login-Schutz geht nur mit zentralem Login (Abschnitt 3)."
+            errors[f"extra_{i}_login"] = tr("Login-Schutz geht nur mit zentralem Login (Abschnitt 3).", "Login protection only works with the central login (section 3).")
         for key in ("insecure", "rewrite_host"):
             if e.get(key):
                 x[key] = True
@@ -402,11 +460,11 @@ def validate(data):
     if s["backup_enabled"]:
         repo = str(data.get("backup_repository", "")).strip()
         if not repo:
-            errors["backup_repository"] = "Bitte ein Backup-Ziel angeben."
+            errors["backup_repository"] = tr("Bitte ein Backup-Ziel angeben.", "Please enter a backup destination.")
         s["backup_repository"] = repo
         hc = str(data.get("backup_healthcheck_url", "")).strip()
         if hc and not re.match(r"^https?://\S+$", hc):
-            errors["backup_healthcheck_url"] = "Muss mit http:// oder https:// beginnen."
+            errors["backup_healthcheck_url"] = tr("Muss mit http:// oder https:// beginnen.", "Must start with http:// or https://.")
         s["backup_healthcheck_url"] = hc
         if saved.get("stack_backup_password"):
             # Ein vorhandenes Repository ist mit diesem Passwort verschlüsselt – nie ändern.
@@ -420,7 +478,7 @@ def validate(data):
         else:
             pw = str(data.get("backup_password", ""))
             if len(pw) < 12:
-                errors["backup_password"] = "Mindestens 12 Zeichen."
+                errors["backup_password"] = tr("Mindestens 12 Zeichen.", "At least 12 characters.")
             s["backup_password"] = pw
             s["backup_password_generated"] = False
 
@@ -431,8 +489,8 @@ def validate(data):
         if (g == "caddy-build") or s["services"].get(g, False))
     s["disk"] = {"free_gb": free_gb(), "needed_gb": needed}
     if s["disk"]["free_gb"] < needed:
-        errors["disk"] = (f"Zu wenig Speicherplatz: {s['disk']['free_gb']} GB frei, benötigt ca. "
-                          f"{needed} GB. Platte vergrößern oder Dienste (v.a. Immich) abwählen.")
+        errors["disk"] = (tr(f"Zu wenig Speicherplatz: {s['disk']['free_gb']} GB frei, benötigt ca. "
+                          f"{needed} GB. Platte vergrößern oder Dienste (v.a. Immich) abwählen.", f"Not enough disk space: {s['disk']['free_gb']} GB free, approx. {needed} GB needed. Enlarge the drive or deselect services (especially Immich)."))
     return errors, s
 
 
@@ -447,6 +505,7 @@ def save_inventory(s):
         hv.pop(key, None)
     hv.setdefault("ansible_connection", "local")
     hv.setdefault("ansible_python_interpreter", "/usr/bin/python3")
+    hv["stack_language"] = LANG
     hv["stack_host_ip"] = s["host_ip"]
     for name, enabled in s["services"].items():
         if enabled != SERVICE_DEFAULT[name]:
@@ -489,9 +548,9 @@ def save_inventory(s):
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write("---\n")
-        f.write(f"# Erzeugt vom Web-Installer am {datetime.datetime.now():%Y-%m-%d %H:%M:%S}.\n")
-        f.write("# Kann von Hand geändert werden; alle Optionen: "
-                "ansible/roles/docker_stack/defaults/main.yml\n")
+        f.write(f"# {tr('Erzeugt vom Web-Installer am', 'Created by the web installer on')} {datetime.datetime.now():%Y-%m-%d %H:%M:%S}.\n")
+        f.write(tr("# Kann von Hand geändert werden; alle Optionen: "
+                "ansible/roles/docker_stack/defaults/main.yml\n", "# Can be edited by hand; all options: ansible/roles/docker_stack/defaults/main.yml\n"))
         yaml.safe_dump(inv, f, allow_unicode=True, sort_keys=False, default_flow_style=False)
     os.replace(tmp, ARGS.inventory)
 
@@ -512,7 +571,7 @@ class Run:
 
 def run_playbook(settings):
     with Run.lock:
-        Run.status, Run.lines, Run.current_task = "running", [], "Starte ..."
+        Run.status, Run.lines, Run.current_task = "running", [], tr("Starte ...", "Starting ...")
         Run.started, Run.finished, Run.settings = time.time(), None, settings
     env = dict(os.environ, ANSIBLE_NOCOLOR="1", ANSIBLE_FORCE_COLOR="0", PYTHONUNBUFFERED="1", PYTHONWARNINGS="ignore",
                ANSIBLE_LOG_PATH=ARGS.log)
@@ -530,7 +589,7 @@ def run_playbook(settings):
         rc = Run.proc.wait()
     except OSError as exc:
         with Run.lock:
-            Run.lines.append(f"Fehler beim Start von Ansible: {exc}")
+            Run.lines.append(tr(f"Fehler beim Start von Ansible: {exc}", f"Error starting Ansible: {exc}"))
         rc = 1
     with Run.lock:
         Run.status = "success" if rc == 0 else "failed"
@@ -547,67 +606,67 @@ def result_info():
             continue
         public = s.get("domain") or s.get("proxy_domain")
         url = f"https://{sub}.{public}" if public else f"{scheme}://{s['host_ip']}:{port}"
-        urls.append({"name": name, "title": title, "url": url})
+        urls.append({"name": name, "title": service_text(name, title)[0], "url": url})
     for e in s.get("extra_services", []):
         public = s.get("domain") or s.get("proxy_domain")
         url = f"https://{e['subdomain']}.{public}" if public else f"https://{s['host_ip']}:{e.get('port')}"
         urls.append({"name": "extra_" + e["subdomain"], "title": e["title"], "url": url, "extra": True,
                      "login": e.get("login", "none")})
     if s.get("services", {}).get("sso") and s.get("domain"):
-        urls.insert(0, {"name": "authelia", "title": "Mein Konto (Login)",
+        urls.insert(0, {"name": "authelia", "title": tr("Mein Konto (Login)", "My account (login)"),
                         "url": f"https://login.{s['domain']}"})
-        urls.append({"name": "lldap", "title": "Benutzerverwaltung", "url": f"https://benutzer.{s['domain']}"})
+        urls.append({"name": "lldap", "title": tr("Benutzerverwaltung", "User management"), "url": f"https://benutzer.{s['domain']}"})
     creds = []
     if s.get("services", {}).get("portainer"):
-        creds.append({"service": "portainer", "user": "admin", "label": "Portainer (Benutzer admin)", "value": sec.get("PORTAINER_PASSWORD", "")})
+        creds.append({"service": "portainer", "user": "admin", "label": tr("Portainer (Benutzer admin)", "Portainer (user admin)"), "value": sec.get("PORTAINER_PASSWORD", "")})
     if s.get("services", {}).get("paperless"):
-        creds.append({"service": "paperless", "user": "admin", "label": "Paperless (Benutzer admin)", "value": sec.get("PAPERLESS_ADMIN_PASSWORD", "")})
+        creds.append({"service": "paperless", "user": "admin", "label": tr("Paperless (Benutzer admin)", "Paperless (user admin)"), "value": sec.get("PAPERLESS_ADMIN_PASSWORD", "")})
     if s.get("services", {}).get("vaultwarden"):
-        creds.append({"service": "vaultwarden", "user": "", "label": "Vaultwarden Admin-Token (/admin)", "value": sec.get("VAULTWARDEN_ADMIN_TOKEN", "")})
+        creds.append({"service": "vaultwarden", "user": "", "label": tr("Vaultwarden Admin-Token (/admin)", "Vaultwarden admin token (/admin)"), "value": sec.get("VAULTWARDEN_ADMIN_TOKEN", "")})
     if s.get("services", {}).get("wg_easy"):
-        creds.append({"service": "wg_easy", "user": "admin", "label": "VPN-Oberfläche (Benutzer admin)", "value": sec.get("WG_EASY_PASSWORD", "")})
+        creds.append({"service": "wg_easy", "user": "admin", "label": tr("VPN-Oberfläche (Benutzer admin)", "VPN interface (user admin)"), "value": sec.get("WG_EASY_PASSWORD", "")})
     if s.get("services", {}).get("adguard"):
-        creds.append({"service": "adguard", "user": "admin", "label": "AdGuard Home (Benutzer admin)", "value": sec.get("ADGUARD_PASSWORD", "")})
+        creds.append({"service": "adguard", "user": "admin", "label": tr("AdGuard Home (Benutzer admin)", "AdGuard Home (user admin)"), "value": sec.get("ADGUARD_PASSWORD", "")})
     if s.get("services", {}).get("pihole"):
-        creds.append({"service": "pihole", "user": "", "label": "Pi-hole (nur Passwort)", "value": sec.get("PIHOLE_PASSWORD", "")})
+        creds.append({"service": "pihole", "user": "", "label": tr("Pi-hole (nur Passwort)", "Pi-hole (password only)"), "value": sec.get("PIHOLE_PASSWORD", "")})
     if s.get("services", {}).get("sso"):
         admin_mail = s.get("sso_admin_email") or f"it-admin@{s.get('domain')}"
-        creds.insert(0, {"service": "authelia", "user": "it-admin", "label": "Firmen-Login: it-admin (Startpasswort)",
+        creds.insert(0, {"service": "authelia", "user": "it-admin", "label": tr("Firmen-Login: it-admin (Startpasswort)", "Company login: it-admin (initial password)"),
                          "value": sec.get("SSO_ADMIN_PASSWORD", "")})
-        creds.append({"service": "lldap", "user": "admin", "label": "Benutzerverwaltung (Benutzer admin, Notfall)",
+        creds.append({"service": "lldap", "user": "admin", "label": tr("Benutzerverwaltung (Benutzer admin, Notfall)", "User management (user admin, emergency)"),
                       "value": sec.get("LLDAP_ADMIN_PASSWORD", "")})
         if s.get("services", {}).get("immich"):
-            creds.append({"service": "immich", "user": admin_mail, "label": f"Immich Notfall-Admin ({admin_mail})",
+            creds.append({"service": "immich", "user": admin_mail, "label": tr(f"Immich Notfall-Admin ({admin_mail})", f"Immich emergency admin ({admin_mail})"),
                           "value": sec.get("IMMICH_ADMIN_PASSWORD", "")})
     hints = []
     if s.get("domain") and s.get("dns_provider") != "internal":
         if s.get("dns_auto_update"):
-            hints.append(f"DNS: *.{s['domain']} wird automatisch auf die aktuelle Server-IP gesetzt.")
+            hints.append(tr(f"DNS: *.{s['domain']} wird automatisch auf die aktuelle Server-IP gesetzt.", f"DNS: *.{s['domain']} is set to the current server IP automatically."))
         else:
-            hints.append(f"DNS-Eintrag nötig: *.{s['domain']} → {s['host_ip']}")
+            hints.append(tr(f"DNS-Eintrag nötig: *.{s['domain']} → {s['host_ip']}", f"DNS record needed: *.{s['domain']} → {s['host_ip']}"))
     if s.get("domain") and s.get("dns_provider") == "internal" or (not s.get("domain") and s.get("services", {}).get("vaultwarden")):
-        hints.append("Eigene Zertifizierungsstelle: Root-Zertifikat auf den Geräten installieren: "
-                     f"{STACK_DIR}/caddy/data/caddy/pki/authorities/local/root.crt")
+        hints.append(tr("Eigene Zertifizierungsstelle: Root-Zertifikat auf den Geräten installieren: "
+                     f"{STACK_DIR}/caddy/data/caddy/pki/authorities/local/root.crt", f"Own certificate authority: install the root certificate on the devices: {STACK_DIR}/caddy/data/caddy/pki/authorities/local/root.crt"))
     if s.get("services", {}).get("immich"):
-        hints.append("Immich: Admin-Konto beim ersten Aufruf anlegen.")
+        hints.append(tr("Immich: Admin-Konto beim ersten Aufruf anlegen.", "Immich: create the admin account on the first visit."))
     if s.get("services", {}).get("uptime_kuma"):
-        hints.append("Uptime Kuma: Admin-Konto beim ersten Aufruf anlegen, dann Monitore für die Dienste "
+        hints.append(tr("Uptime Kuma: Admin-Konto beim ersten Aufruf anlegen, dann Monitore für die Dienste "
                      "anlegen. Für das Backup einen Push-Monitor anlegen und dessen URL im Installer "
-                     "unter Backup → Überwachung eintragen.")
+                     "unter Backup → Überwachung eintragen.", "Uptime Kuma: create the admin account on the first visit, then create monitors for the services. For the backup, create a push monitor and enter its URL in the installer under Backup → Monitoring."))
     if s.get("services", {}).get("wg_easy"):
-        hints.append(f"VPN: Am Router UDP-Port 51820 auf {s.get('host_ip')} weiterleiten. Geräte in der "
-                     "VPN-Oberfläche anlegen und per QR-Code in der WireGuard-App einrichten.")
+        hints.append(tr(f"VPN: Am Router UDP-Port 51820 auf {s.get('host_ip')} weiterleiten. Geräte in der "
+                     "VPN-Oberfläche anlegen und per QR-Code in der WireGuard-App einrichten.", f"VPN: forward UDP port 51820 to {s.get('host_ip')} in the router. Add devices in the VPN interface and set them up in the WireGuard app via QR code."))
     if s.get("services", {}).get("adguard") or s.get("services", {}).get("pihole"):
-        hints.append(f"DNS: Im Router (DHCP-Einstellungen) {s.get('host_ip')} als DNS-Server eintragen.")
+        hints.append(tr(f"DNS: Im Router (DHCP-Einstellungen) {s.get('host_ip')} als DNS-Server eintragen.", f"DNS: enter {s.get('host_ip')} as the DNS server in the router (DHCP settings)."))
     if s.get("proxy_domain"):
-        hints.append(f"HTTPS über externen Proxy: In Interne HTTPS (github.com/areadox/intra_https) unter Dienste „+ Hinzufügen → Aus Docker-Stack übernehmen“ mit der Adresse "
-                     f"{s.get('host_ip')}:8082 klicken.")
+        hints.append(tr(f"HTTPS über externen Proxy: In Interne HTTPS (github.com/areadox/intra_https) unter Dienste „+ Hinzufügen → Aus Docker-Stack übernehmen“ mit der Adresse "
+                     f"{s.get('host_ip')}:8082 klicken.", f"HTTPS via external proxy: in Internal HTTPS (github.com/areadox/intra_https), under Services, click “+ Add → Import from Docker stack” with the address {s.get('host_ip')}:8082."))
     if s.get("services", {}).get("sso"):
-        hints.append("Zentrales Login: Mit it-admin und dem Startpasswort anmelden, Zwei-Faktor einrichten und "
+        hints.append(tr("Zentrales Login: Mit it-admin und dem Startpasswort anmelden, Zwei-Faktor einrichten und "
                      "Passwort ändern. Mitarbeitende in der Benutzerverwaltung anlegen (Gruppe „benutzer“, "
-                     "IT zusätzlich „admins“). Die lokalen Admin-Konten bleiben als Notfall-Zugang erhalten.")
+                     "IT zusätzlich „admins“). Die lokalen Admin-Konten bleiben als Notfall-Zugang erhalten.", "Central login: sign in with it-admin and the initial password, set up two-factor and change the password. Add employees in the user management (group “benutzer”, IT also “admins”). The local admin accounts are kept as emergency access."))
     if s.get("services", {}).get("diun") and not (s.get("smtp_host") and s.get("notify_email")):
-        hints.append("Diun: Ohne E-Mail-Einstellungen stehen neue Versionen nur im Log (docker logs diun).")
+        hints.append(tr("Diun: Ohne E-Mail-Einstellungen stehen neue Versionen nur im Log (docker logs diun).", "Diun: without email settings, new versions only appear in the log (docker logs diun)."))
     return {
         "urls": urls,
         "credentials": creds,
@@ -676,17 +735,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def deny(self):
         time.sleep(1)
-        self.send(403, PAGE_DENIED, "text/html; charset=utf-8")
+        self.send(403, tr(PAGE_DENIED, PAGE_DENIED_EN), "text/html; charset=utf-8")
 
     def read_json(self):
         length = int(self.headers.get("Content-Length", "0") or 0)
         if length > 100_000:
-            raise ValueError("zu groß")
+            raise ValueError(tr("zu groß", "too large"))
         return json.loads(self.rfile.read(length) or b"{}")
 
     # --- GET ---
     def do_GET(self):
-        global LAST_REQUEST
+        global LAST_REQUEST, LANG, LANG_CHOSEN
         LAST_REQUEST = time.time()
         url = urlparse(self.path)
         if url.path == "/":
@@ -702,7 +761,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             if not self.authorized():
                 return self.deny()
-            return self.send(200, PAGE_HTML, "text/html; charset=utf-8")
+            wanted = parse_qs(url.query).get("lang", [""])[0]
+            if wanted in ("de", "en"):
+                LANG_CHOSEN = wanted
+            LANG = choose_language(self.headers.get("Accept-Language"))
+            return self.send(200, tr(PAGE_HTML, PAGE_HTML_EN), "text/html; charset=utf-8")
         if not self.authorized():
             return self.deny()
         if url.path == "/api/info":
@@ -710,9 +773,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             groups = missing_disk_groups()
             return self.send(200, {
                 "settings": settings,
-                "services": [{"name": n, "title": t, "desc": d, "sub": sub, "port": p, "scheme": sc,
+                "services": [{"name": n, "title": service_text(n, t, d)[0], "desc": service_text(n, t, d)[1], "sub": sub, "port": p, "scheme": sc,
                               "group": g} for n, t, d, sub, p, sc, g, _ in SERVICES],
-                "providers": [{"id": k, "title": v[0], "keys": v[1]} for k, v in DNS_PROVIDERS.items()],
+                "providers": [{"id": k, "title": tr(v[0], "Own CA (without DNS API)") if k == "internal" else v[0], "keys": v[1]} for k, v in DNS_PROVIDERS.items()],
                 "disk": {"free_gb": free_gb(), "reserve_gb": DISK_RESERVE_GB, "missing": groups},
                 "first_install": not os.path.isfile(os.path.join(STACK_DIR, ".secrets")),
                 "ip_dynamic": ip_is_dynamic(settings["host_ip"]),
@@ -723,7 +786,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with Run.lock:
                 resp = {
                     "status": Run.status,
-                    "task": Run.current_task,
+                    "task": TASKS_EN.get(Run.current_task, Run.current_task) if LANG == "en" else Run.current_task,
                     "lines": Run.lines[start:],
                     "next": len(Run.lines),
                     "elapsed": int((Run.finished or time.time()) - Run.started) if Run.started else 0,
@@ -731,7 +794,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if resp["status"] == "success":
                 resp["result"] = result_info()
             return self.send(200, resp)
-        self.send(404, {"error": "nicht gefunden"})
+        self.send(404, {"error": tr("nicht gefunden", "not found")})
 
     # --- POST ---
     def do_POST(self):
@@ -747,21 +810,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             data = self.read_json()
         except (ValueError, json.JSONDecodeError):
-            return self.send(400, {"error": "Ungültige Anfrage"})
+            return self.send(400, {"error": tr("Ungültige Anfrage", "Invalid request")})
         if path == "/api/validate":
             errors, s = validate(data)
             return self.send(200, {"ok": not errors, "errors": errors, "disk": s["disk"]})
         if path == "/api/install":
             with Run.lock:
                 if Run.status == "running":
-                    return self.send(409, {"error": "Installation läuft bereits"})
+                    return self.send(409, {"error": tr("Installation läuft bereits", "Installation is already running")})
             errors, s = validate(data)
             if errors:
                 return self.send(200, {"ok": False, "errors": errors, "disk": s["disk"]})
             save_inventory(s)
             threading.Thread(target=run_playbook, args=(s,), daemon=True).start()
             return self.send(200, {"ok": True})
-        self.send(404, {"error": "nicht gefunden"})
+        self.send(404, {"error": tr("nicht gefunden", "not found")})
 
 
 def make_cert(tmpdir, ip):
@@ -777,7 +840,7 @@ def watchdog(server):
     while not SHUTDOWN.wait(10):
         idle = time.time() - LAST_REQUEST
         if idle > IDLE_TIMEOUT and Run.status != "running":
-            print("Keine Aktivität seit 60 Minuten – Installer wird beendet.", flush=True)
+            print(tr("Keine Aktivität seit 60 Minuten – Installer wird beendet.", "No activity for 60 minutes – closing the installer."), flush=True)
             break
     # nach "Fertig" kurz warten, damit die Antwort noch ankommt
     time.sleep(1)
@@ -785,7 +848,7 @@ def watchdog(server):
 
 
 def main():
-    global ARGS, TOKEN
+    global ARGS, TOKEN, LANG, LANG_CHOSEN
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--ansible-dir", required=True)
     p.add_argument("--inventory", required=True)
@@ -793,7 +856,12 @@ def main():
     p.add_argument("--log", default="/var/log/docker_stack_setup.log")
     p.add_argument("--listen", default="0.0.0.0")
     p.add_argument("--port", type=int, default=8888)
+    p.add_argument("--lang", choices=["", "de", "en"], default="",
+                   help="Sprache; leer = vorhandene Einrichtung bzw. Browser / language; empty = existing setup or browser")
     ARGS = p.parse_args()
+    LANG_CHOSEN = ARGS.lang
+    # Bis der Browser sich meldet, gilt für das Terminal die Systemsprache
+    LANG = choose_language(os.environ.get("LC_ALL") or os.environ.get("LANG") or "en")
     TOKEN = secrets.token_urlsafe(24)
 
     ip = detect_ip()
@@ -807,7 +875,7 @@ def main():
         server.daemon_threads = True
         server.socket = ctx.wrap_socket(server.socket, server_side=True)
     except OSError as exc:
-        print(f"Installer konnte nicht starten: {exc}", file=sys.stderr)
+        print(tr(f"Installer konnte nicht starten: {exc}", f"Installer could not start: {exc}"), file=sys.stderr)
         shutil.rmtree(tmpdir, ignore_errors=True)
         return 1
     finally:
@@ -817,13 +885,13 @@ def main():
     host = ip or "<IP-dieses-Servers>"
     print()
     print("=" * 74)
-    print(" WEB-INSTALLER GESTARTET – im Browser öffnen:")
+    print(tr(" WEB-INSTALLER GESTARTET – im Browser öffnen:", " WEB INSTALLER STARTED – open in the browser:"))
     print()
     print(f"   https://{host}:{ARGS.port}/?token={TOKEN}")
     print()
-    print(" Der Browser warnt vor dem Zertifikat (selbstsigniert) – das ist hier")
-    print(" normal: 'Erweitert' → 'Weiter zu ...' wählen.")
-    print(" Beenden: im Browser auf 'Installer beenden' oder hier Strg+C.")
+    print(tr(" Der Browser warnt vor dem Zertifikat (selbstsigniert) – das ist hier", " The browser warns about the certificate (self-signed) – this is"))
+    print(tr(" normal: 'Erweitert' → 'Weiter zu ...' wählen.", " normal here: choose 'Advanced' → 'Proceed to ...'."))
+    print(tr(" Beenden: im Browser auf 'Installer beenden' oder hier Strg+C.", " To quit: 'Close installer' in the browser or Ctrl+C here."))
     print("=" * 74, flush=True)
 
     threading.Thread(target=watchdog, args=(server,), daemon=True).start()
@@ -833,10 +901,10 @@ def main():
         pass
     finally:
         if Run.proc and Run.proc.poll() is None:
-            print("Installation läuft noch – warte auf das Ende ...", flush=True)
+            print(tr("Installation läuft noch – warte auf das Ende ...", "Installation is still running – waiting for it to finish ..."), flush=True)
             Run.proc.wait()
         server.server_close()
-    print(f"Web-Installer beendet. Status der Installation: {Run.status}", flush=True)
+    print(tr(f"Web-Installer beendet. Status der Installation: {Run.status}", f"Web installer closed. Installation status: {Run.status}"), flush=True)
     return 0 if Run.status in ("success", "idle") else 1
 
 
@@ -849,9 +917,16 @@ PAGE_DENIED = """<!doctype html><html lang="de"><meta charset="utf-8"><title>Kei
 <h1>Kein Zugriff</h1><p>Bitte den vollständigen Link mit <code>?token=…</code> aus dem Terminal öffnen.</p>
 </body></html>"""
 
+PAGE_DENIED_EN = """<!doctype html><html lang="en"><meta charset="utf-8"><title>No access</title>
+<body style="font-family:system-ui;max-width:40rem;margin:4rem auto;padding:0 1rem">
+<h1>No access</h1><p>Please open the full link with <code>?token=…</code> from the terminal.</p>
+</body></html>"""
+
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_installer.html"),
           encoding="utf-8") as _f:
     PAGE_HTML = _f.read()
+PAGE_HTML_EN = translate_page(PAGE_HTML)
+TASKS_EN = load_table("aufgaben_en.txt")
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -6,6 +6,8 @@
 
 # --- Basis -------------------------------------------------------------------
 stack_dir: /opt/docker_services
+# Sprache von Hilfeseite, Kacheln und Meldungen: de oder en (language of help page, tiles and messages)
+stack_language: de
 stack_timezone: Europe/Berlin
 # LAN-IP des Servers (für Ports ohne Domain und als Ziel für DNS-Einträge)
 stack_host_ip: "{{ ansible_default_ipv4.address }}"
