@@ -410,7 +410,7 @@ Then:
 - In the web installer, leave the domain empty and tick **"HTTPS stellt ein anderer Server bereit"** (HTTPS is provided by another server), and enter that server's domain. In the inventory this is called `stack_proxy_domain` (optionally `stack_proxy_ip`).
 - The stack then publishes a list of its services at `http://<IP>:8082/dienste.json`. It contains no passwords.
 - In Interne HTTPS, under *Dienste* (Services), read it in with **"+ Hinzufügen → Aus Docker-Stack übernehmen"** (+ Add → Take over from Docker stack). If services are added to the stack, simply take them over again.
-- Both projects are **updated independently** (`sudo interne-https update` or `git pull` here). They are only connected through `dienste.json`, whose format is defined in [STACK-SCHNITTSTELLE.md](https://github.com/areadox/intra_https/blob/main/STACK-SCHNITTSTELLE.md) and will only be extended.
+- Both projects are **updated independently** (`sudo interne-https update` or `git pull` here). They are only connected through `dienste.json`, whose format is defined in [STACK-SCHNITTSTELLE.en.md](https://github.com/areadox/intra_https/blob/main/STACK-SCHNITTSTELLE.en.md) and will only be extended.
 
 Details: [README of Interne HTTPS](https://github.com/areadox/intra_https/blob/main/README.en.md). The central login still needs its own domain in the stack.
 

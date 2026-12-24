@@ -15,4 +15,4 @@ After that, `sudo interne-https` opens the management interface and `sudo intern
 Settings, certificates and the Pi-hole synchronisation are kept.
 
 Together with the Docker stack: see the [README of the stack](../README.en.md#https-via-the-tool-interne-https) and
-[STACK-SCHNITTSTELLE.md](https://github.com/areadox/intra_https/blob/main/STACK-SCHNITTSTELLE.md).
+[STACK-SCHNITTSTELLE.en.md](https://github.com/areadox/intra_https/blob/main/STACK-SCHNITTSTELLE.en.md).
