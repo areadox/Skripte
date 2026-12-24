@@ -14,6 +14,7 @@
     url: "https://github.com/immich-app/immich/releases/download/v{{ stack_version_immich }}/docker-compose.yml"
     dest: "{{ stack_dir }}/immich/docker-compose.v{{ stack_version_immich }}.yml"
     mode: "0644"
+  register: _stack_immich_download
 
 - name: Compose-Datei aktivieren
   ansible.builtin.copy:
@@ -21,6 +22,8 @@
     dest: "{{ stack_dir }}/immich/docker-compose.yml"
     remote_src: true
     mode: "0644"
+  # Im Prüfmodus wird eine neue Version nicht heruntergeladen, also gibt es nichts zu kopieren
+  when: not (ansible_check_mode and _stack_immich_download is changed)
 
 - name: Immich-Umgebungsdatei schreiben
   ansible.builtin.template:
