@@ -1,5 +1,7 @@
 # Interne HTTPS – umgezogen
 
+🇩🇪 Deutsch · [🇬🇧 English](README.en.md)
+
 Das Werkzeug ist jetzt ein eigenes Projekt: **https://github.com/areadox/intra_https**
 
 ```bash

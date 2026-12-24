@@ -1,5 +1,7 @@
 # Docker-Stack für kleine Firmen
 
+🇩🇪 Deutsch · [🇬🇧 English](README.en.md)
+
 > **Nur internes HTTPS gebraucht?** Das eigenständige Werkzeug [Interne HTTPS](https://github.com/areadox/intra_https) (eigenes Repository) macht Geräte wie NAS, Drucker oder Proxmox unter `https://name.intern.firma.de` erreichbar, ohne den restlichen Stack.
 
 Richtet auf einem Debian- oder Ubuntu-Server per Ansible diese Dienste ein:
