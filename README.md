@@ -157,7 +157,7 @@ Ohne `--web` fragt das Skript beim ersten Start die Einstellungen im Terminal ab
 
 Die Antworten landen in `ansible/inventory/local.yml`. Dort kannst du sie später von Hand ändern oder mit `sudo ./Docker_stack.sh --setup` neu abfragen lassen. Spätere Starts installieren bzw. aktualisieren ohne Rückfragen.
 
-Das Skript installiert Ansible in `/opt/docker-stack-ansible` und führt das Playbook lokal aus. Mit `sudo ./Docker_stack.sh --check --diff` siehst du vorher, was sich ändern würde.
+Das Skript installiert Ansible in `/opt/docker-stack-ansible` und führt das Playbook lokal aus. Mit `sudo ./Docker_stack.sh --check --diff` siehst du vorher, was sich ändern würde. Das geht erst, wenn der Stack einmal installiert ist. Zentrales Login, AdGuard-Einrichtung und Heimdall-Kacheln werden dabei nicht geprüft.
 
 ## Variante 2: Ein oder mehrere Server per Ansible vom Admin-PC
 
@@ -334,16 +334,41 @@ sudo journalctl -u docker-stack-backup
    ```
    Ist das Skript noch nicht installiert, geht es auch mit `restic -r <repo> restore latest --target /`.
 2. Playbook bzw. `Docker_stack.sh` ausführen. Die wiederhergestellte `.secrets` sorgt dafür, dass die Passwörter wieder passen.
-3. Datenbanken aus den Dumps einspielen:
+3. Datenbanken aus den Dumps einspielen. Die Ordner sind nur für root lesbar, deshalb zuerst mit `sudo -i` eine Root-Shell öffnen. Nur die Dienste einspielen, die du nutzt. Die Programme werden dabei angehalten, damit sie nicht gleichzeitig auf die Datenbank zugreifen.
+
+   **Paperless:**
    ```bash
+   docker stop paperless
    gunzip -c /opt/docker_services/backup-dumps/paperless.sql.gz | docker exec -i paperless-db psql -U paperless -d paperless
+   docker start paperless
    ```
+   **Immich** (ohne den Stopp lässt sich die vorhandene Datenbank nicht ersetzen):
    ```bash
-   gunzip -c /opt/docker_services/backup-dumps/immich.sql.gz | docker exec -i immich_postgres psql -U postgres -d postgres
+   docker stop immich_server
+   gunzip -c /opt/docker_services/backup-dumps/immich.sql.gz \
+     | sed "s/SELECT pg_catalog.set_config('search_path', '', false);/SELECT pg_catalog.set_config('search_path', 'public, pg_catalog', true);/g" \
+     | docker exec -i immich_postgres psql -U postgres -d postgres
+   docker start immich_server
    ```
+   Die Meldungen `current user cannot be dropped` und `role "postgres" already exists` sind dabei normal.
+
+   **Vaultwarden:**
    ```bash
-   docker stop vaultwarden && cp /opt/docker_services/backup-dumps/vaultwarden.sqlite3 /opt/docker_services/vaultwarden/data/db.sqlite3 && docker start vaultwarden
+   docker stop vaultwarden
+   rm -f /opt/docker_services/vaultwarden/data/db.sqlite3-wal /opt/docker_services/vaultwarden/data/db.sqlite3-shm
+   cp /opt/docker_services/backup-dumps/vaultwarden.sqlite3 /opt/docker_services/vaultwarden/data/db.sqlite3
+   docker start vaultwarden
    ```
+   **Zentrales Login** (LLDAP mit Benutzern und Gruppen, Authelia mit den Zwei-Faktor-Geräten), nur wenn es eingerichtet ist:
+   ```bash
+   docker stop authelia lldap
+   rm -f /opt/docker_services/lldap/users.db-wal /opt/docker_services/lldap/users.db-shm
+   rm -f /opt/docker_services/authelia/db.sqlite3-wal /opt/docker_services/authelia/db.sqlite3-shm
+   cp /opt/docker_services/backup-dumps/lldap.sqlite3 /opt/docker_services/lldap/users.db
+   cp /opt/docker_services/backup-dumps/authelia.sqlite3 /opt/docker_services/authelia/db.sqlite3
+   docker start lldap authelia
+   ```
+   Beide Datenbanken sind mit Schlüsseln aus `.secrets` verknüpft. Sie passen nur zusammen mit der `.secrets` aus derselben Sicherung.
 
 Für Immich gibt es eine ausführliche Anleitung unter https://docs.immich.app/administration/backup-and-restore.
 
