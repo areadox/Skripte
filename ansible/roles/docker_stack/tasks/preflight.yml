@@ -5,6 +5,22 @@
     fail_msg: "Dieses Playbook ist für Debian/Ubuntu gedacht (gefunden: {{ ansible_distribution }})."
     quiet: true
 
+- name: Prüfmodus (--check) nur bei vorhandener Installation
+  when: ansible_check_mode
+  block:
+    - name: Vorhandene Installation suchen
+      ansible.builtin.stat:
+        path: "{{ stack_dir }}/stack/docker-compose.yml"
+      register: _stack_installed
+
+    - name: Ist der Stack schon installiert?
+      ansible.builtin.assert:
+        that: _stack_installed.stat.exists
+        fail_msg: >-
+          Der Prüfmodus (--check) vergleicht mit einer vorhandenen Installation, hier ist der
+          Stack aber noch nicht installiert. Bitte zuerst ohne --check ausführen.
+        quiet: true
+
 - name: Host-IP prüfen
   ansible.builtin.assert:
     that: stack_host_ip is match('^([0-9]{1,3}\.){3}[0-9]{1,3}$')
@@ -168,6 +184,7 @@
       when: item.enabled | bool
       register: _stack_image_check
       changed_when: false
+      check_mode: false
       failed_when: false
 
     - name: Freien Speicher für Docker ermitteln
@@ -179,6 +196,7 @@
         executable: /bin/bash
       register: _stack_free_gb
       changed_when: false
+      check_mode: false
 
     - name: Genug Speicherplatz vorhanden?
       vars:

@@ -16,7 +16,8 @@
     file: sso.yml
     apply:
       tags: [sso, stack]
-  when: _stack_sso | bool
+  # nicht im Prüfmodus: braucht Schlüssel und Antworten der laufenden Dienste
+  when: _stack_sso | bool and not ansible_check_mode
   tags: [sso, stack]
 
 - name: Hilfeseite erstellen
@@ -32,7 +33,7 @@
     file: adguard.yml
     apply:
       tags: [adguard]
-  when: stack_enable_adguard | bool
+  when: stack_enable_adguard | bool and not ansible_check_mode
   tags: [adguard]
 
 - name: Immich einrichten
@@ -57,7 +58,8 @@
     file: sso_apps.yml
     apply:
       tags: [sso]
-  when: _stack_sso | bool
+  # nicht im Prüfmodus: braucht Schlüssel und Antworten der laufenden Dienste
+  when: _stack_sso | bool and not ansible_check_mode
   tags: [sso]
 
 - name: Kacheln in Heimdall anlegen
@@ -65,7 +67,7 @@
     file: heimdall_tiles.yml
     apply:
       tags: [heimdall]
-  when: stack_enable_heimdall | bool
+  when: stack_enable_heimdall | bool and not ansible_check_mode
   tags: [heimdall]
 
 - name: Automatische Sicherheitsupdates

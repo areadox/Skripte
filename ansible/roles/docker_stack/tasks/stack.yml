@@ -21,6 +21,8 @@
     - { path: caddy, when: "{{ _stack_caddy_enabled }}" }
     - { path: caddy/data, when: "{{ _stack_caddy_enabled }}" }
     - { path: caddy/config, when: "{{ _stack_caddy_enabled }}" }
+    - { path: caddy/conf, when: "{{ _stack_caddy_enabled }}" }
+    - { path: caddy/conf-ddns, when: "{{ _stack_ddns }}" }
     - { path: caddy/ddns, when: "{{ _stack_ddns }}" }
     - { path: uptime-kuma, when: "{{ stack_enable_uptime_kuma }}" }
     - { path: diun, when: "{{ stack_enable_diun }}" }
@@ -53,7 +55,7 @@
     - name: Caddyfile schreiben
       ansible.builtin.template:
         src: Caddyfile.j2
-        dest: "{{ stack_dir }}/caddy/Caddyfile"
+        dest: "{{ stack_dir }}/caddy/conf/Caddyfile"
         mode: "0644"
       register: _stack_caddyfile
 
@@ -67,7 +69,7 @@
     - name: Konfiguration für das automatische DNS-Update schreiben
       ansible.builtin.template:
         src: Caddyfile.ddns.j2
-        dest: "{{ stack_dir }}/caddy/Caddyfile.ddns"
+        dest: "{{ stack_dir }}/caddy/conf-ddns/Caddyfile"
         mode: "0644"
       when: _stack_ddns | bool
       register: _stack_ddns_conf
@@ -95,6 +97,12 @@
     remove_orphans: true
     wait: true
     wait_timeout: 600
+
+- name: Caddy-Konfiguration am früheren Ort entfernen
+  ansible.builtin.file:
+    path: "{{ stack_dir }}/caddy/{{ item }}"
+    state: absent
+  loop: [Caddyfile, Caddyfile.ddns]
 
 - name: DNS-Update neu starten (Konfiguration geändert)
   ansible.builtin.command:

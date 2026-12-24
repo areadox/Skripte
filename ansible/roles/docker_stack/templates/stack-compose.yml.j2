@@ -353,7 +353,8 @@ services:
     env_file:
       - {{ stack_dir }}/caddy/caddy.env
     volumes:
-      - {{ stack_dir }}/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Ordner statt Einzeldatei: sonst sieht der Container nach einer Änderung weiter die alte Datei
+      - {{ stack_dir }}/caddy/conf:/etc/caddy:ro
       - {{ stack_dir }}/caddy/data:/data
       - {{ stack_dir }}/caddy/config:/config
 {% if stack_enable_help | bool %}
@@ -412,7 +413,7 @@ services:
     env_file:
       - {{ stack_dir }}/caddy/caddy.env
     volumes:
-      - {{ stack_dir }}/caddy/Caddyfile.ddns:/etc/caddy/Caddyfile:ro
+      - {{ stack_dir }}/caddy/conf-ddns:/etc/caddy:ro
       - {{ stack_dir }}/caddy/ddns:/data
 
 {% endif %}
