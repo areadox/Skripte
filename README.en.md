@@ -1,5 +1,7 @@
 # Docker stack for small companies
 
+[🇩🇪 Deutsch](README.md) · 🇬🇧 English
+
 > **Only need internal HTTPS?** The standalone tool [Interne HTTPS](https://github.com/areadox/intra_https/blob/main/README.en.md) (separate repository) makes devices such as NAS, printers or Proxmox available at `https://name.intern.firma.de` without the rest of the stack.
 
 > The web installer, the terminal prompts and the help page are currently in German. This guide gives the German labels with the English meaning in brackets. `firma.de` stands for your company's domain in all examples.
