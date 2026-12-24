@@ -503,6 +503,10 @@ Optional. Used for Diun's update messages, invitations in Vaultwarden and "forgo
 - Registration is switched off in Vaultwarden. You invite new users via `/admin`. Invitation e-mails need SMTP settings; without them, invited users can register directly with their address.
 - Paperless alone is not enough for archiving in compliance with GoBD (the German rules for digital bookkeeping). Among other things, this requires process documentation. Clarify this with your tax adviser.
 
+## Support
+
+If the scripts help you, I'd appreciate a coffee: [ko-fi.com/areadox](https://ko-fi.com/areadox) – voluntary, no strings attached.
+
 ## Licence
 
 Copyright (C) 2026 areadox
