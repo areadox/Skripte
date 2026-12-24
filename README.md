@@ -489,6 +489,10 @@ Optional. Wird genutzt für Update-Meldungen von Diun, Einladungen in Vaultwarde
 - In Vaultwarden ist die Registrierung abgeschaltet. Neue Nutzer lädst du über `/admin` ein. Für Einladungs-Mails braucht es SMTP-Einstellungen, ohne die können sich eingeladene Nutzer direkt mit ihrer Adresse registrieren.
 - Paperless allein reicht für eine GoBD-konforme Archivierung nicht aus. Dafür braucht es unter anderem eine Verfahrensdokumentation. Kläre das mit dem Steuerberater.
 
+## Unterstützen
+
+Wenn dir die Skripte helfen, freue ich mich über einen Kaffee: [ko-fi.com/areadox](https://ko-fi.com/areadox) – freiwillig und ohne Gegenleistung.
+
 ## Lizenz
 
 Copyright (C) 2026 areadox
